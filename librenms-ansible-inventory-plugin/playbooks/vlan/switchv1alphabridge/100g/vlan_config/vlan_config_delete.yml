@@ -1,0 +1,313 @@
+# ==========================================
+# vlan_config_delete.yml
+# Created on Nov 25, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Delete VLAN Configuration
+# =============================================================================
+#
+# Description:
+# Deletes VLANs by running `no vlan <vlan_id>` in global configuration mode.
+# VLAN IDs may be provided as a comma-separated list or a range from 1 to 4094.
+# VLAN 1 is the default VLAN and cannot be deleted.
+#
+# Example:
+# ansible-playbook -i inventory/192.168.200.241.yml \
+#   playbooks/vlan/switchv1alphabridge/100g/vlan_config/vlan_config_delete.yml \
+#   -e "vlan_id=12"
+#
+# Range/list example:
+# ansible-playbook -i inventory/192.168.200.241.yml \
+#   playbooks/vlan/switchv1alphabridge/100g/vlan_config/vlan_config_delete.yml \
+#   -e "vlan_id=3,5-7,9"
+#
+# Output:
+#   output/<switch_ip>_vlan_config_delete.yml
+# =============================================================================
+
+- name: Delete VLAN configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE INPUT VLAN IDs
+    # ==========================================
+
+    - name: Validate VLAN ID input is provided
+      ansible.builtin.assert:
+        that:
+          - vlan_id is defined
+          - vlan_id | string | trim | length > 0
+        fail_msg: >-
+          vlan_id is required. Provide a VLAN ID, comma-separated list, or
+          range, for example -e "vlan_id=3,5-7,9".
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for VLAN configuration delete
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/vlan_config_delete_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          VLAN_ID_INPUT = {{ vlan_id | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'[>#]\s*\Z')
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output until the switch prompt returns.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=30):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if re.search(r'--\s*more\s*--', clean, re.IGNORECASE):
+                          shell.send(" ")
+                          output = re.sub(r'--\s*more\s*--', '', clean, flags=re.IGNORECASE)
+                          continue
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Remove terminal ANSI escape characters from CLI output.
+          # --------------------------------------------------------------
+          def clean_cli_output(text):
+              return ANSI_RE.sub("", text).replace("\r", "")
+
+
+          # --------------------------------------------------------------
+          # Run one command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = clean_cli_output(read_until_prompt(shell, stage, timeout))
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Expand and validate VLAN IDs, lists, and ranges.
+          # --------------------------------------------------------------
+          def parse_vlan_ids(value):
+              text = str(value).strip()
+              if not text or "\n" in text or "\r" in text:
+                  raise ValueError("vlan_id must be a non-blank single-line value")
+
+              vlan_ids = []
+              for item in text.split(","):
+                  item = item.strip()
+                  match = re.fullmatch(r"(\d+)(?:\s*-\s*(\d+))?", item)
+                  if not match:
+                      raise ValueError(
+                          f"Invalid VLAN ID item {item!r}; use IDs and ranges "
+                          "such as 3,5-7,9"
+                      )
+
+                  start = int(match.group(1))
+                  end = int(match.group(2) or start)
+                  if not 1 <= start <= 4094 or not 1 <= end <= 4094:
+                      raise ValueError("VLAN IDs must be from 1 to 4094")
+                  if end < start:
+                      raise ValueError(f"VLAN range must be ascending: {item}")
+
+                  vlan_ids.extend(range(start, end + 1))
+
+              # Keep the user's order while avoiding duplicate CLI commands.
+              vlan_ids = list(dict.fromkeys(vlan_ids))
+              if 1 in vlan_ids:
+                  raise ValueError("Default VLAN 1 cannot be deleted")
+              return vlan_ids
+
+
+          shell = None
+          ssh = None
+          stage = "input validation"
+
+          try:
+              vlan_ids = parse_vlan_ids(VLAN_ID_INPUT)
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              for vlan in vlan_ids:
+                  stage = f"delete VLAN {vlan}"
+                  run_command(shell, f"no vlan {vlan}", stage, timeout=10)
+
+              stage = "exit configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "save configuration"
+              # Make sure "write" runs at the privileged "#" prompt: leave any
+              # config mode still open, and re-enable if an extra "exit" left ">".
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+              run_command(shell, "write", stage, timeout=30)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute VLAN configuration delete script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/vlan_config_delete_exec_{{ ansible_host }}.py"
+      register: vlan_config_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert VLAN configuration result to JSON
+      ansible.builtin.set_fact:
+        vlan_config_result: "{{ vlan_config_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display VLAN configuration result
+      ansible.builtin.debug:
+        var: vlan_config_result
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save VLAN configuration result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_vlan_config_delete.yml"
+        content: |
+          {{ vlan_config_result | to_nice_yaml }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if VLAN configuration delete failed
+      ansible.builtin.fail:
+        msg: "{{ vlan_config_result.error }}"
+      when: vlan_config_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          VLAN configuration deleted on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_vlan_config_delete.yml
+      when: vlan_config_result.status == "success"

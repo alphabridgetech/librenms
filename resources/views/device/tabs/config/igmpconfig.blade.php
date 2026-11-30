@@ -1,3 +1,11 @@
+{{-- 100G V1 switches have their own IGMP snooping CLI and playbooks (igmp/switchv1alphabridge/100g). --}}
+@php
+    $igmpCaps = \App\Services\DeviceCapabilities::forHostname($device->hostname);
+    $igmp100g = ($igmpCaps['family'] ?? null) === 'switchv1alphabridge' && ($igmpCaps['speed_slug'] ?? null) === '100g';
+@endphp
+@if ($igmp100g)
+    @include('device.tabs.config.igmp100gconfig')
+@else
 <style>
     .spinner-border {
         width: 16px;
@@ -969,3 +977,4 @@
     /* AUTO LOAD */
     loadIgmpGlobalConfig();
 </script>
+@endif

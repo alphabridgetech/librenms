@@ -1,3 +1,11 @@
+{{-- 100G V1 switches have their own DHCP snooping CLI and playbooks (dhcp_snooping/switchv1alphabridge/100g). --}}
+@php
+    $snoopCaps = \App\Services\DeviceCapabilities::forHostname($device->hostname);
+    $snoop100g = ($snoopCaps['family'] ?? null) === 'switchv1alphabridge' && ($snoopCaps['speed_slug'] ?? null) === '100g';
+@endphp
+@if ($snoop100g)
+    @include('device.tabs.config.dhcpsnoop100gconfig')
+@else
 <style>
     .spinner-border {
         width: 16px;
@@ -811,3 +819,4 @@
     loadDhcpGlobal();
     loadDhcpVlan();
 </script>
+@endif

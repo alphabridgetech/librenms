@@ -350,6 +350,15 @@
               stage = "exit configuration mode"
               run_command(shell, "exit", stage, timeout=10)
               stage = "save configuration"
+              # Make sure "write" runs at the privileged "#" prompt: leave any
+              # config mode still open, and re-enable if an extra "exit" left ">".
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
               run_command(shell, "write", stage, timeout=30)
 
               stage = "verify edited DHCP IP MAC binding"

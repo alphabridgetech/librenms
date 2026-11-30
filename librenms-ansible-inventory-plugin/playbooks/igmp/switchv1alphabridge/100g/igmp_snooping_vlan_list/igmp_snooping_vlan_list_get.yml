@@ -1,0 +1,331 @@
+# ==========================================
+# igmp_snooping_vlan_list_get.yml
+# Created on Nov 25, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Get IGMP Snooping VLAN List
+# =============================================================================
+#
+# Description:
+# Runs `show igmp-vlan-json` and returns the rows shown in the IGMP Snooping
+# Vlan List GUI.
+#
+# GUI Fields:
+#   VLAN ID, IGMP Snooping Vlan Status, Immediate-leave,
+#   Multicast Router Port
+#
+# Command:
+#   show igmp-vlan-json
+#
+# Output:
+#   output/<switch_ip>_igmp_snooping_vlan_list_get.yml
+# =============================================================================
+
+- name: Get IGMP snooping VLAN list
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for IGMP snooping VLAN list get
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/igmp_snooping_vlan_list_get_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'[>#]\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output, continuing through any pagination prompts.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=90):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Execute one CLI command and reject recognizable errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=90):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse JSON entries into the IGMP Snooping Vlan List GUI fields.
+          # --------------------------------------------------------------
+          def parse_igmp_snooping_vlan_list(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+
+              # Match the JSON array line, not a bracket in klish[pid] logs.
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start < 0 or end < start:
+                  raise ValueError("IGMP VLAN JSON array not found")
+
+              try:
+                  entries = json.loads(clean[start:end + 1])
+              except json.JSONDecodeError:
+                  # Recover complete VLAN records if logging interrupts the
+                  # commas between JSON objects in the CLI output.
+                  decoder = json.JSONDecoder()
+                  entries = []
+                  position = start + 1
+                  while position < len(clean):
+                      object_start = clean.find("{", position)
+                      if object_start < 0 or object_start > end:
+                          break
+                      try:
+                          entry, object_end = decoder.raw_decode(
+                              clean, object_start
+                          )
+                      except json.JSONDecodeError:
+                          position = object_start + 1
+                          continue
+                      if isinstance(entry, dict) and "VlanId" in entry:
+                          entries.append(entry)
+                          position = object_end
+                      else:
+                          position = object_start + 1
+
+              if not isinstance(entries, list) or not entries:
+                  raise ValueError("IGMP VLAN command returned no JSON entries")
+
+              result = []
+              required = (
+                  "VlanId", "VlanStatus", "ImmediateLeave",
+                  "MulticastRouterPort"
+              )
+              for entry in entries:
+                  if not isinstance(entry, dict):
+                      raise ValueError("Unexpected IGMP VLAN JSON entry")
+                  missing = [key for key in required if entry.get(key) is None]
+                  if missing:
+                      raise ValueError(
+                          "IGMP VLAN entry is missing fields: "
+                          + ", ".join(missing)
+                      )
+
+                  status = str(entry["VlanStatus"]).strip().lower()
+                  immediate_leave = str(entry["ImmediateLeave"]).strip().lower()
+                  if status not in ("enable", "disable"):
+                      raise ValueError(
+                          f"Unexpected IGMP Snooping Vlan Status: {status}"
+                      )
+                  if immediate_leave not in ("enable", "disable"):
+                      raise ValueError(
+                          f"Unexpected Immediate-leave value: {immediate_leave}"
+                      )
+
+                  result.append({
+                      "VLAN ID": str(entry["VlanId"]),
+                      "IGMP Snooping Vlan Status": status.title(),
+                      "Immediate-leave": immediate_leave.title(),
+                      "Multicast Router Port": str(
+                          entry["MulticastRouterPort"]
+                      ).strip()
+                  })
+
+              return result
+
+
+          ssh = None
+          shell = None
+          stage = "SSH connection"
+
+          try:
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              # `terminal length 0` is not supported on this platform.
+              # Pagination is handled by read_until_prompt if it occurs.
+              stage = "show igmp-vlan-json"
+              output = run_command(shell, "show igmp-vlan-json", stage)
+
+              stage = "parse IGMP snooping VLAN list"
+              vlans = parse_igmp_snooping_vlan_list(output)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "vlans": vlans,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute IGMP snooping VLAN list get script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/igmp_snooping_vlan_list_get_exec_{{ ansible_host }}.py"
+      register: igmp_snooping_vlan_list_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert IGMP snooping VLAN list result to JSON
+      ansible.builtin.set_fact:
+        igmp_snooping_vlan_list_result: "{{ igmp_snooping_vlan_list_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display IGMP snooping VLAN list result
+      ansible.builtin.debug:
+        msg: "{{ igmp_snooping_vlan_list_result.vlans | to_nice_yaml(sort_keys=False) }}"
+      when: igmp_snooping_vlan_list_result.status == "success"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save IGMP snooping VLAN list result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_igmp_snooping_vlan_list_get.yml"
+        content: |
+          {{ igmp_snooping_vlan_list_result | to_nice_yaml(sort_keys=False) }}
+      when: igmp_snooping_vlan_list_result.status == "success"
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if IGMP snooping VLAN list get failed
+      ansible.builtin.fail:
+        msg: >-
+          IGMP VLAN list GET failed during
+          {{ igmp_snooping_vlan_list_result.stage | default('execution') }}:
+          {{ igmp_snooping_vlan_list_result.error | default('Unknown error') }}
+      when: igmp_snooping_vlan_list_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          IGMP snooping VLAN list retrieved successfully. Result saved to
+          output/{{ ansible_host }}_igmp_snooping_vlan_list_get.yml
+      when: igmp_snooping_vlan_list_result.status == "success"

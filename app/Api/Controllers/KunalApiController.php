@@ -7495,7 +7495,14 @@ public function getvlan($hostname)
         $data = $this->parseYamlSafely("{$this->pluginPath}/output/{$hostname}_getvlan.yml") ?? [];
         $ids  = [];
 
-        foreach (is_array($data['vlans'] ?? null) ? $data['vlans'] : [] as $vlan) {
+        $vlans = is_array($data['vlans'] ?? null) ? $data['vlans'] : [];
+        // 100G switches: vlan/switchv1alphabridge/100g/vlan_config/vlan_config_get.yml
+        $data100g = $this->parseYamlSafely("{$this->pluginPath}/output/{$hostname}_vlan_config_get.yml") ?? [];
+        foreach (is_array($data100g['vlans'] ?? null) ? $data100g['vlans'] : [] as $vlan) {
+            $vlans[] = ['id' => $vlan['VlanId'] ?? 0];
+        }
+
+        foreach ($vlans as $vlan) {
             $id = (int) ($vlan['id'] ?? 0);
             if ($id >= 1 && $id <= 4094) {
                 $ids[] = $id;
@@ -7659,19 +7666,20 @@ public function getvlan($hostname)
      * $lock. The result file is removed first, so only a file written by
      * this run counts. Returns [errorResponse|null, parsed result|null].
      */
-    private function run100gPlaybook(string $hostname, string $lock, string $playbook, string $file, array $vars = []): array
+    private function run100gPlaybook(string $hostname, string $lock, string $playbook, string $file, array $vars = [], bool $keepEmpty = false): array
     {
         $hosts = $this->l3Hosts($hostname);
         if (!$hosts) {
             return [$this->error("Unknown device {$hostname}", null), null];
         }
 
-        return $this->l3WithLock($hostname, $lock, function () use ($playbook, $file, $vars, $hosts) {
+        return $this->l3WithLock($hostname, $lock, function () use ($playbook, $file, $vars, $hosts, $keepEmpty) {
             if (is_file($file)) {
                 unlink($file);
             }
 
-            $vars   = array_filter($vars, fn ($v) => $v !== null && $v !== '' && $v !== []);
+            // $keepEmpty: the playbook needs empty strings (e.g. "" clears a VLAN list)
+            $vars   = $keepEmpty ? array_map(fn ($v) => $v ?? '', $vars) : array_filter($vars, fn ($v) => $v !== null && $v !== '' && $v !== []);
             $output = (string) $this->runAnsiblejs($playbook, $hosts, $vars);
             $result = is_file($file) ? $this->parseYamlSafely($file) : null;
 
@@ -7973,6 +7981,650 @@ public function getvlan($hostname)
         return $this->success([
             'message' => $readError ? 'LLDP base config saved, but re-reading the switch failed - press Refresh' : 'LLDP base config saved',
             'data'    => $readError ? null : $this->formatLldp100g('base', $fresh),
+        ]);
+    }
+
+    /* ------------------ DHCP SNOOPING (100G switches) ------------------- */
+
+    // playbooks/dhcp_snooping/switchv1alphabridge/100g/<path>.yml -> output/<ip>_<basename>.yml
+    private const DHCPSNOOP100G = [
+        'global'         => 'global_config/dhcp_snooping_global_config_get',
+        'global_set'     => 'global_config/dhcp_snooping_global_config_set',
+        'vlan'           => 'vlan_config/dhcp_snooping_vlan_config_get',
+        'vlan_set'       => 'vlan_config/dhcp_snooping_vlan_config_set',
+        'ports'          => 'interface_conf/dhcp_snooping_interface_config_get',
+        'ports_edit'     => 'interface_conf/dhcp_snooping_interface_config_edit',
+        'bindings'       => 'interface_binding_list/dhcp_snooping_interface_binding_list_get',
+        'binding_set'    => 'interface_binding_list/dhcp_snooping_interface_binding_list_set',
+        'binding_delete' => 'interface_binding_list/dhcp_snooping_interface_binding_list_delete',
+    ];
+
+    private function dhcpSnoop100gFile(string $hostname, string $key): string
+    {
+        return "{$this->pluginPath}/output/{$hostname}_" . basename(self::DHCPSNOOP100G[$key]) . ".yml";
+    }
+
+    private function dhcpSnoop100gRun(string $hostname, string $key, array $vars = [], bool $keepEmpty = false): array
+    {
+        return $this->run100gPlaybook(
+            $hostname,
+            'dhcpsnoop100g',
+            "{$this->pluginPath}/playbooks/dhcp_snooping/switchv1alphabridge/100g/" . self::DHCPSNOOP100G[$key] . ".yml",
+            $this->dhcpSnoop100gFile($hostname, $key),
+            $vars,
+            $keepEmpty
+        );
+    }
+
+    private function dhcpSnoop100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['family'] ?? null) === 'switchv1alphabridge' && ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error("This DHCP snooping configuration is only for 100G V1 switches", null);
+    }
+
+    private function formatDhcpSnoop100g(string $key, array $d): array
+    {
+        $onOff = fn ($v) => strcasecmp((string) $v, 'Enable') === 0 ? 'Enable' : 'Disable';
+        $trust = fn ($v) => strcasecmp((string) $v, 'trust') === 0 ? 'Trust' : 'Distrust';
+        $list  = fn (string $k) => is_array($d[$k] ?? null) ? $d[$k] : [];
+
+        switch ($key) {
+            case 'global':
+                return [
+                    'dhcp_snooping'          => $onOff($d['DHCP Snooping Global Config'] ?? ''),
+                    'filter_upper_interface' => $onOff($d['Filter Packet Port From Upper Interface'] ?? ''),
+                ];
+            case 'vlan':
+                return [
+                    'dhcp_snooping_vlan'          => (string) ($d['Enable DHCP Snooping VLAN'] ?? ''),
+                    'dynamic_arp_inspection_vlan' => (string) ($d['Enable Dynamic ARP Inspection VLAN'] ?? ''),
+                    'verify_source_vlan'          => (string) ($d['Enable Verify Source VLAN'] ?? ''),
+                ];
+            case 'ports':
+                return array_map(fn ($p) => [
+                    'port'      => (string) ($p['Port'] ?? ''),
+                    'dhcp'      => $trust($p['DHCP Trust Port'] ?? ''),
+                    'arp'       => $trust($p['ARP Inspection Trust Port'] ?? ''),
+                    'ip_source' => $trust($p['IP Source Trust Port'] ?? ''),
+                ], $list('ports'));
+            case 'bindings':
+                return array_map(fn ($b) => [
+                    'mac_address'    => strtolower((string) ($b['MAC Address'] ?? '')),
+                    'ip_address'     => (string) ($b['IP Address'] ?? ''),
+                    'interface_name' => (string) ($b['Interface Name'] ?? ''),
+                    'vlan_id'        => (int) ($b['Vlan ID'] ?? 0),
+                ], $list('bindings'));
+        }
+
+        return [];
+    }
+
+    /**
+     * GET dhcpsnooping/100g/show/{section}/{hostname}   section: global|vlan|ports|bindings
+     * ?cached=1 returns the last saved result without contacting the switch.
+     */
+    public function getdhcpsnoop100g(Request $request, $section, $hostname)
+    {
+        if (!in_array($section, ['global', 'vlan', 'ports', 'bindings'], true)) {
+            return $this->error("Unknown DHCP snooping section {$section}", null);
+        }
+        if ($unsupported = $this->dhcpSnoop100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file  = $this->dhcpSnoop100gFile($hostname, $section);
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+                ? $this->success(['data' => $this->formatDhcpSnoop100g($section, $saved), 'cached' => true, 'updated_at' => filemtime($file)])
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->dhcpSnoop100gRun($hostname, $section);
+
+        return $error ?: $this->success(['data' => $this->formatDhcpSnoop100g($section, $result), 'cached' => false, 'updated_at' => time()]);
+    }
+
+    /**
+     * POST dhcpsnooping/100g/set/{hostname}
+     *   action: global | vlan | ports | binding_set | binding_delete
+     * Returns the re-read section as data.
+     */
+    public function setdhcpsnoop100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->dhcpSnoop100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $vlanList = ['nullable', 'string', 'max:200', 'regex:/^\s*(\d{1,4}(\s*-\s*\d{1,4})?)(\s*,\s*\d{1,4}(\s*-\s*\d{1,4})?)*\s*$/'];
+        $port     = ['required', 'string', 'regex:#^(tg|cg|wg)\d+/\d+/\d+$#i'];
+        $mac      = ['required', 'string', 'regex:/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/'];
+        $trust    = 'required|in:Trust,Distrust';
+
+        $action = (string) $request->input('action');
+        [$rules, $section, $key, $message] = match ($action) {
+            'global' => [['dhcp_snooping' => 'required|in:Enable,Disable', 'filter_upper_interface' => 'required|in:Enable,Disable'], 'global', 'global_set', 'DHCP snooping global config saved'],
+            'vlan'   => [['dhcp_snooping_vlan' => $vlanList, 'dynamic_arp_inspection_vlan' => $vlanList, 'verify_source_vlan' => $vlanList], 'vlan', 'vlan_set', 'DHCP snooping VLAN config saved'],
+            'ports'  => [['ports' => 'required|array|min:1', 'ports.*' => $port, 'dhcp_trust_port' => $trust, 'arp_inspection_trust_port' => $trust, 'ip_source_trust_port' => $trust], 'ports', 'ports_edit', 'Interface trust settings saved'],
+            'binding_set'    => [['mac_address' => $mac, 'ip_address' => 'required|ipv4', 'interface_name' => $port, 'vlan_id' => 'required|integer|min:1|max:4094'], 'bindings', 'binding_set', 'Binding added'],
+            'binding_delete' => [['bindings' => 'required|array|min:1', 'bindings.*.mac_address' => $mac, 'bindings.*.ip_address' => 'required|ipv4', 'bindings.*.vlan_id' => 'required|integer|min:1|max:4094'], 'bindings', 'binding_delete', 'Binding deleted'],
+            default  => [null, null, null, null],
+        };
+        if ($rules === null) {
+            return $this->l3ValidationError('action', 'Unknown action.');
+        }
+
+        $vars = $request->validate($rules);
+        $keepEmpty = false;
+
+        if ($action === 'vlan') {
+            // All three are always sent; an empty one clears that setting on the switch.
+            foreach (['dhcp_snooping_vlan', 'dynamic_arp_inspection_vlan', 'verify_source_vlan'] as $f) {
+                $value = preg_replace('/\s+/', '', (string) ($vars[$f] ?? ''));
+                foreach (preg_split('/[,-]/', $value, -1, PREG_SPLIT_NO_EMPTY) as $id) {
+                    if ((int) $id < 1 || (int) $id > 4094) {
+                        return $this->l3ValidationError($f, "VLAN {$id} is out of range (1-4094).");
+                    }
+                }
+                $vars[$f] = $value;
+            }
+            $keepEmpty = true;
+        }
+        if ($action === 'ports') {
+            $vars['ports'] = implode(';', array_map('strtolower', $vars['ports']));
+        }
+        if (isset($vars['mac_address'])) {
+            $vars['mac_address'] = strtolower(str_replace('-', ':', $vars['mac_address']));
+        }
+        if ($action === 'binding_set') {
+            $vars['interface_name'] = strtolower($vars['interface_name']);
+        }
+        if ($action === 'binding_delete') {
+            $vars['bindings'] = array_map(fn ($b) => [
+                'mac_address' => strtolower(str_replace('-', ':', $b['mac_address'])),
+                'ip_address'  => $b['ip_address'],
+                'vlan_id'     => (int) $b['vlan_id'],
+            ], array_values($vars['bindings']));
+        }
+
+        [$error] = $this->dhcpSnoop100gRun($hostname, $key, $vars, $keepEmpty);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->dhcpSnoop100gRun($hostname, $section);
+
+        return $this->success([
+            'message' => $readError ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'section' => $section,
+            'data'    => $readError ? null : $this->formatDhcpSnoop100g($section, $fresh),
+        ]);
+    }
+
+    /* ------------------------ VLAN (100G switches) ----------------------- */
+
+    // <folder>/<playbook> under playbooks/vlan/switchv1alphabridge/100g/
+    private const VLAN100G = [
+        'get'       => 'vlan_config/vlan_config_get',
+        'set'       => 'vlan_config/vlan_config_set',
+        'delete'    => 'vlan_config/vlan_config_delete',
+        'ports'     => 'port_vlan_config/port_vlan_config_get',
+        'port_edit' => 'port_vlan_config/port_vlan_config_edit',
+    ];
+
+    private function vlan100gRun(string $hostname, string $key, array $vars = []): array
+    {
+        $path = self::VLAN100G[$key];
+
+        return $this->run100gPlaybook(
+            $hostname,
+            'vlan100g',
+            "{$this->pluginPath}/playbooks/vlan/switchv1alphabridge/100g/{$path}.yml",
+            "{$this->pluginPath}/output/{$hostname}_" . basename($path) . ".yml",
+            $vars
+        );
+    }
+
+    private function vlan100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['family'] ?? null) === 'switchv1alphabridge' && ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error("This VLAN configuration is only for 100G V1 switches", null);
+    }
+
+    /** The VLAN carrying the management IP, from the saved VLAN interface list (never runs ansible). */
+    private function vlan100gSavedManagementVlan(string $hostname): ?int
+    {
+        $vlanIp = $this->l3ReadGet($hostname, 'vlanip');
+
+        return $vlanIp ? $this->l3ManagementVlan($vlanIp, $this->l3ManagementIps($hostname)) : null;
+    }
+
+    private function formatVlan100g(array $d, string $hostname): array
+    {
+        $vlans = [];
+        foreach (is_array($d['vlans'] ?? null) ? $d['vlans'] : [] as $v) {
+            $id = (int) ($v['VlanId'] ?? 0);
+            if ($id >= 1) {
+                $vlans[] = ['vlan_id' => $id, 'name' => (string) ($v['VlanName'] ?? '')];
+            }
+        }
+        usort($vlans, fn ($a, $b) => $a['vlan_id'] <=> $b['vlan_id']);
+
+        return ['vlans' => $vlans, 'management_vlan' => $this->vlan100gSavedManagementVlan($hostname)];
+    }
+
+    /** "3,5-7" -> [3,5,6,7]; null when the text is not a valid VLAN list. */
+    private function vlan100gExpand(string $text): ?array
+    {
+        $ids = [];
+        foreach (explode(',', preg_replace('/\s+/', '', $text)) as $item) {
+            if (!preg_match('/^(\d{1,4})(?:-(\d{1,4}))?$/', $item, $m)) {
+                return null;
+            }
+            $start = (int) $m[1];
+            $end   = (int) ($m[2] ?? $start);
+            if ($start < 1 || $end > 4094 || $end < $start) {
+                return null;
+            }
+            $ids = array_merge($ids, range($start, $end));
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    private function formatPortVlan100g(array $d): array
+    {
+        $ports = [];
+        foreach (is_array($d['ports'] ?? null) ? $d['ports'] : [] as $p) {
+            $ports[] = [
+                'port'           => (string) ($p['Port'] ?? ''),
+                'pvid'           => (int) ($p['PVID'] ?? 0),
+                'mode'           => ucfirst(strtolower((string) ($p['Mode'] ?? ''))),
+                'allowed_range'  => (string) ($p['Allowed Range'] ?? ''),
+                'untagged_range' => (string) ($p['Untagged Range'] ?? ''),
+            ];
+        }
+
+        return $ports;
+    }
+
+    /** Does a port with these settings carry $vlan? (PVID, untagged, or allowed on a trunk) */
+    private function portVlan100gCarries(int $vlan, int $pvid, string $mode, string $allowed, string $untagged): bool
+    {
+        $in = fn (string $list) => in_array($vlan, $this->vlan100gExpand($list === '' ? '0' : $list) ?? [], true);
+
+        return $pvid === $vlan || $in($untagged) || (strtolower($mode) === 'trunk' && $in($allowed));
+    }
+
+    /** GET vlan/100g/ports/show/{hostname}  (?cached=1: last saved list) */
+    public function getportvlan100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->vlan100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $extra = ['management_vlan' => $this->vlan100gSavedManagementVlan($hostname)];
+
+        if ($request->boolean('cached')) {
+            $file  = "{$this->pluginPath}/output/{$hostname}_port_vlan_config_get.yml";
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+                ? $this->success(['data' => $this->formatPortVlan100g($saved), 'cached' => true, 'updated_at' => filemtime($file)] + $extra)
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->vlan100gRun($hostname, 'ports');
+
+        return $error ?: $this->success(['data' => $this->formatPortVlan100g($result), 'cached' => false, 'updated_at' => time()] + $extra);
+    }
+
+    /**
+     * POST vlan/100g/ports/set/{hostname}
+     *   port, vlan_id (PVID), mode (Access|Trunk), allowed_range, untagged_range
+     * An edit that takes the management VLAN off a port that carries it
+     * (likely the uplink to this server) needs confirm_management: true.
+     */
+    public function setportvlan100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->vlan100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $range = ['required', 'string', 'max:300'];
+        $data = $request->validate([
+            'port'               => ['required', 'string', 'regex:#^(tg|cg|wg)\d+/\d+/\d+$#i'],
+            'vlan_id'            => 'required|integer|min:1|max:4094',
+            'mode'               => 'required|in:Access,Trunk',
+            'allowed_range'      => $range,
+            'untagged_range'     => $range,
+            'confirm_management' => 'sometimes|boolean',
+        ]);
+        foreach (['allowed_range', 'untagged_range'] as $f) {
+            $data[$f] = preg_replace('/\s+/', '', $data[$f]);
+            if ($this->vlan100gExpand($data[$f]) === null) {
+                return $this->l3ValidationError($f, 'VLANs as 1-4094 or 10,20-25 (1-4094, ranges ascending).');
+            }
+        }
+        $port = strtolower($data['port']);
+
+        // ---- Management VLAN guard -------------------------------------
+        $current = $this->l3CurrentVlanIp($hostname);
+        $mgmt    = $current ? $this->l3ManagementVlan($current, $this->l3ManagementIps($hostname)) : null;
+        if ($mgmt !== null && !$request->boolean('confirm_management')) {
+            $saved = $this->parseYamlSafely("{$this->pluginPath}/output/{$hostname}_port_vlan_config_get.yml");
+            $now   = collect($this->formatPortVlan100g($saved ?? []))->firstWhere('port', $port);
+            if ($now && $this->portVlan100gCarries($mgmt, $now['pvid'], $now['mode'], $now['allowed_range'], $now['untagged_range'])
+                && !$this->portVlan100gCarries($mgmt, (int) $data['vlan_id'], $data['mode'], $data['allowed_range'], $data['untagged_range'])) {
+                return response()->json([
+                    'status'  => 'error',
+                    'code'    => 'management_vlan',
+                    'message' => "{$port} carries the management VLAN {$mgmt}. This change removes it from the port, which can cut TeleQuill off from the switch.",
+                    'errors'  => ['port' => ["{$port} carries the management VLAN {$mgmt}."]],
+                ], 409);
+            }
+        }
+
+        [$error] = $this->vlan100gRun($hostname, 'port_edit', [
+            'port'           => $port,
+            'vlan_id'        => (string) $data['vlan_id'],
+            'mode'           => $data['mode'],
+            'allowed_range'  => $data['allowed_range'],
+            'untagged_range' => $data['untagged_range'],
+        ]);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->vlan100gRun($hostname, 'ports');
+        $message = "Port {$port} updated";
+
+        return $this->success([
+            'message'         => $readError ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'data'            => $readError ? null : $this->formatPortVlan100g($fresh),
+            'management_vlan' => $mgmt,
+        ]);
+    }
+
+    /** GET vlan/100g/show/{hostname}  (?cached=1: last saved list, no switch access) */
+    public function getvlan100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->vlan100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file  = "{$this->pluginPath}/output/{$hostname}_vlan_config_get.yml";
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+                ? $this->success(['data' => $this->formatVlan100g($saved, $hostname), 'cached' => true, 'updated_at' => filemtime($file)])
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->vlan100gRun($hostname, 'get');
+
+        return $error ?: $this->success(['data' => $this->formatVlan100g($result, $hostname), 'cached' => false, 'updated_at' => time()]);
+    }
+
+    /**
+     * POST vlan/100g/set/{hostname}
+     *   action: create | delete,  vlan_id: "12" / "3,5-7"
+     * VLAN 1 and the management VLAN can't be deleted.
+     */
+    public function setvlan100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->vlan100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $data = $request->validate([
+            'action'  => 'required|in:create,delete',
+            'vlan_id' => 'required|string|max:300',
+        ]);
+        $ids = $this->vlan100gExpand($data['vlan_id']);
+        if ($ids === null) {
+            return $this->l3ValidationError('vlan_id', 'VLAN IDs as 12, 3,5-7 (1-4094, ranges ascending).');
+        }
+        if (count($ids) > 500) {
+            return $this->l3ValidationError('vlan_id', 'At most 500 VLANs at a time.');
+        }
+
+        if ($data['action'] === 'delete') {
+            if (in_array(1, $ids, true)) {
+                return $this->l3ValidationError('vlan_id', 'VLAN 1 is the default VLAN and can\'t be deleted.');
+            }
+            // Deleting the management VLAN would cut this server off from the switch.
+            $current = $this->l3CurrentVlanIp($hostname);
+            $mgmt    = $current ? $this->l3ManagementVlan($current, $this->l3ManagementIps($hostname)) : null;
+            if ($mgmt !== null && in_array($mgmt, $ids, true)) {
+                return $this->l3ValidationError('vlan_id', "VLAN {$mgmt} carries this switch's management address and can't be deleted.");
+            }
+        }
+
+        $list = preg_replace('/\s+/', '', $data['vlan_id']);
+        [$error] = $this->vlan100gRun($hostname, $data['action'] === 'create' ? 'set' : 'delete', ['vlan_id' => $list]);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->vlan100gRun($hostname, 'get');
+        $message = ($data['action'] === 'create' ? 'Created VLAN ' : 'Deleted VLAN ') . $list;
+
+        return $this->success([
+            'message' => $readError ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'data'    => $readError ? null : $this->formatVlan100g($fresh, $hostname),
+        ]);
+    }
+
+    /* ------------------ IGMP SNOOPING (100G switches) ------------------- */
+
+    // playbooks/igmp/switchv1alphabridge/100g/<path>.yml -> output/<ip>_<basename>.yml
+    private const IGMP100G = [
+        'config'         => 'igmp_snooping_config/igmp_snooping_config_get',
+        'config_set'     => 'igmp_snooping_config/igmp_snooping_config_set',
+        'vlans'          => 'igmp_snooping_vlan_list/igmp_snooping_vlan_list_get',
+        'vlan_set'       => 'igmp_snooping_vlan_list/igmp_snooping_vlan_list_set',
+        'vlan_edit'      => 'igmp_snooping_vlan_list/igmp_snooping_vlan_list_edit',
+        'vlan_delete'    => 'igmp_snooping_vlan_list/igmp_snooping_vlan_list_delete',
+        'static'         => 'static_multicast_address_list/static_multicast_address_list_get',
+        'static_set'     => 'static_multicast_address_list/static_multicast_address_list_set',
+        'static_delete'  => 'static_multicast_address_list/static_multicast_address_list_delete',
+        'multicast'      => 'multicast_list/static_multicast_address_list',
+        'statistics'     => 'igmp_snooping_statistics_info/igmp_snooping_statistics_info_get',
+    ];
+
+    private function igmp100gFile(string $hostname, string $key): string
+    {
+        return "{$this->pluginPath}/output/{$hostname}_" . basename(self::IGMP100G[$key]) . ".yml";
+    }
+
+    private function igmp100gRun(string $hostname, string $key, array $vars = [], bool $keepEmpty = false): array
+    {
+        return $this->run100gPlaybook(
+            $hostname,
+            'igmp100g',
+            "{$this->pluginPath}/playbooks/igmp/switchv1alphabridge/100g/" . self::IGMP100G[$key] . ".yml",
+            $this->igmp100gFile($hostname, $key),
+            $vars,
+            $keepEmpty
+        );
+    }
+
+    private function igmp100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['family'] ?? null) === 'switchv1alphabridge' && ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error("This IGMP snooping configuration is only for 100G V1 switches", null);
+    }
+
+    private function formatIgmp100g(string $key, array $d): array
+    {
+        $onOff = fn ($v) => strcasecmp((string) $v, 'Enable') === 0 ? 'Enable' : 'Disable';
+        $list  = fn (string $k) => is_array($d[$k] ?? null) ? $d[$k] : [];
+        $ports = fn ($v) => array_values(array_filter(array_map('trim', preg_split('/[,;\s]+/', (string) $v)), 'strlen'));
+
+        switch ($key) {
+            case 'config':
+                return [
+                    'igmp_snooping'                  => $onOff($d['IGMP Snooping'] ?? ''),
+                    'destination_looking_up_failure' => stripos((string) ($d['Destination Looking-up Failure'] ?? ''), 'discard') !== false ? 'Discard Unknown' : 'Transfer Unknown',
+                    'enable_auto_query'              => $onOff($d['Enable Auto Query'] ?? ''),
+                ];
+            case 'vlans':
+                return array_map(fn ($v) => [
+                    'vlan_id'         => (int) ($v['VLAN ID'] ?? 0),
+                    'status'          => $onOff($v['IGMP Snooping Vlan Status'] ?? ''),
+                    'immediate_leave' => $onOff($v['Immediate-leave'] ?? ''),
+                    'router_ports'    => $ports($v['Multicast Router Port'] ?? ''),
+                ], $list('vlans'));
+            case 'static':
+                return array_map(fn ($e) => [
+                    'vlan_id'      => (int) ($e['VLAN ID'] ?? 0),
+                    'multicast_ip' => (string) ($e['Multicast IP Address'] ?? ''),
+                    'port'         => (string) ($e['Assignment Port'] ?? ''),
+                ], $list('entries'));
+            case 'multicast':
+                return array_map(fn ($e) => [
+                    'vlan_id' => (int) ($e['VLAN ID'] ?? 0),
+                    'group'   => (string) ($e['Group'] ?? ''),
+                    'type'    => (string) ($e['Type'] ?? ''),
+                    'port'    => (string) ($e['Port'] ?? ''),
+                ], $list('entries'));
+            case 'statistics':
+                $row = $list('statistics')[0] ?? [];
+                $out = [];
+                foreach ($row as $label => $value) {
+                    $out[] = ['name' => (string) $label, 'value' => (int) $value];
+                }
+
+                return $out;
+        }
+
+        return [];
+    }
+
+    /**
+     * GET igmp/100g/show/{section}/{hostname}
+     *   section: config|vlans|static|multicast|statistics   (?cached=1: last saved result)
+     */
+    public function getigmp100g(Request $request, $section, $hostname)
+    {
+        if (!in_array($section, ['config', 'vlans', 'static', 'multicast', 'statistics'], true)) {
+            return $this->error("Unknown IGMP section {$section}", null);
+        }
+        if ($unsupported = $this->igmp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file  = $this->igmp100gFile($hostname, $section);
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+                ? $this->success(['data' => $this->formatIgmp100g($section, $saved), 'cached' => true, 'updated_at' => filemtime($file)])
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->igmp100gRun($hostname, $section);
+
+        return $error ?: $this->success(['data' => $this->formatIgmp100g($section, $result), 'cached' => false, 'updated_at' => time()]);
+    }
+
+    /**
+     * POST igmp/100g/set/{hostname}
+     *   action: config | vlan_set | vlan_edit | vlan_delete | static_set | static_delete
+     * Returns the re-read section as data.
+     */
+    public function setigmp100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->igmp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $onOff = 'required|in:Enable,Disable';
+        $port  = ['required', 'string', 'regex:#^(tg|cg|wg)\d+/\d+/\d+$#i'];
+        $vlan  = 'required|integer|min:1|max:4094';
+        $vlanRules = [
+            'vlan_id'              => $vlan,
+            'status_snooping_vlan' => $onOff,
+            'immediate_leave'      => 'required_if:status_snooping_vlan,Enable|nullable|in:Enable,Disable',
+            'member_ports'         => 'nullable|array|max:64',
+            'member_ports.*'       => $port,
+        ];
+        $staticRules = [
+            'vlan_id'              => $vlan,
+            'multicast_ip_address' => ['required', 'ipv4', function ($attr, $value, $fail) {
+                $long = ip2long($value);
+                if ($long === false || $long < ip2long('224.0.0.0') || $long > ip2long('239.255.255.255')) {
+                    $fail('Enter an IPv4 multicast address (224.0.1.0 - 239.255.255.255).');
+                } elseif ($long <= ip2long('224.0.0.255')) {
+                    $fail('224.0.0.x addresses are reserved and can\'t be static.');
+                }
+            }],
+            'assignment_port'      => $port,
+        ];
+
+        $action = (string) $request->input('action');
+        [$rules, $section, $message] = match ($action) {
+            'config'        => [['igmp_snooping' => $onOff, 'destination_looking_up_failure' => 'required|in:Transfer Unknown,Discard Unknown', 'enable_auto_query' => $onOff], 'config', 'IGMP snooping config saved'],
+            'vlan_set'      => [$vlanRules, 'vlans', 'IGMP snooping VLAN added'],
+            'vlan_edit'     => [$vlanRules, 'vlans', 'IGMP snooping VLAN updated'],
+            'vlan_delete'   => [['vlan_id' => $vlan], 'vlans', 'IGMP snooping VLAN removed'],
+            'static_set'    => [$staticRules, 'static', 'Static multicast address added'],
+            'static_delete' => [['vlan_id' => $vlan, 'multicast_ip_address' => 'required|ipv4', 'assignment_port' => $port], 'static', 'Static multicast address removed'],
+            default         => [null, null, null],
+        };
+        if ($rules === null) {
+            return $this->l3ValidationError('action', 'Unknown action.');
+        }
+
+        $vars = $request->validate($rules);
+        $keepEmpty = false;
+
+        if (in_array($action, ['vlan_set', 'vlan_edit'], true)) {
+            $vars['member_ports'] = implode(',', array_map('strtolower', $vars['member_ports'] ?? []));
+            if ($vars['status_snooping_vlan'] === 'Disable') {
+                unset($vars['immediate_leave'], $vars['member_ports']);
+            } else {
+                // An empty member_ports removes all router ports (edit) - pass it through.
+                $keepEmpty = true;
+            }
+        }
+        if (isset($vars['assignment_port'])) {
+            $vars['assignment_port'] = strtolower($vars['assignment_port']);
+        }
+        $vars = array_map(fn ($v) => (string) $v, $vars);
+
+        [$error] = $this->igmp100gRun($hostname, $action === 'config' ? 'config_set' : $action, $vars, $keepEmpty);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->igmp100gRun($hostname, $section);
+
+        return $this->success([
+            'message' => $readError ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'section' => $section,
+            'data'    => $readError ? null : $this->formatIgmp100g($section, $fresh),
         ]);
     }
 

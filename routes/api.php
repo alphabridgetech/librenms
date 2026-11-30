@@ -145,6 +145,14 @@ Route::prefix('v0')->group(function () {
         Route::post('lldp/interface/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldpinterface'])->name('lldp.interface.set');
         Route::get('lldp/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getlldp100g'])->name('lldp.100g.show');
         Route::post('lldp/100g/base/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldp100gbase'])->name('lldp.100g.base.set');
+        Route::get('dhcpsnooping/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcpsnoop100g'])->name('dhcpsnooping.100g.show');
+        Route::post('dhcpsnooping/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcpsnoop100g'])->name('dhcpsnooping.100g.set');
+        Route::get('vlan/100g/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getvlan100g'])->name('vlan.100g.show');
+        Route::post('vlan/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setvlan100g'])->name('vlan.100g.set');
+        Route::get('vlan/100g/ports/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportvlan100g'])->name('vlan.100g.ports.show');
+        Route::post('vlan/100g/ports/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportvlan100g'])->name('vlan.100g.ports.set');
+        Route::get('igmp/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getigmp100g'])->name('igmp.100g.show');
+        Route::post('igmp/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setigmp100g'])->name('igmp.100g.set');
         Route::get('portconfig/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportconfiguration'])->name('portconfig.show');
         Route::post('portconfig/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportconfiguration'])->name('portconfig.set');
         Route::get('ratelimit/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getratelimit'])->name('ratelimit.show');
