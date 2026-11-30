@@ -1,0 +1,515 @@
+# ==========================================
+# dhcp_pool_config_set.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Set DHCP Pool Configuration
+# =============================================================================
+#
+# Description:
+# Creates or updates a DHCP pool using the DHCP Pool Config GUI fields.
+#
+# Input:
+#   pool_name, network, net_mask
+#   master_gateway, backup_gateway
+#   master_dns_server, backup_dns_server
+#   lease_type - Forever (CLI: lease infinite) or Custom
+#   lease_days, lease_hours, lease_minutes - required for Custom
+#   range_start, range_end - one address segment, or
+#   address_segments - list of {start, end} objects for multiple segments
+#
+# Example:
+# ansible-playbook -i inventory/192.168.0.1.yml \
+#   playbooks/dhcp_config/dhcp_pool_config/dhcp_pool_config_set.yml \
+#   -e "pool_name=hello network=192.168.2.0 net_mask=255.255.255.0 master_gateway=192.168.1.1 backup_gateway=192.168.2.1 master_dns_server=8.8.4.4 backup_dns_server=8.8.8.8 lease_type=Custom lease_days=1 lease_hours=0 lease_minutes=0 range_start=192.168.2.10 range_end=192.168.2.200"
+# Forever lease example: set lease_type=Forever; the playbook applies `lease infinite`.
+#
+# Output:
+#   output/<switch_ip>_dhcp_pool_config_set.yml
+# =============================================================================
+
+- name: Set DHCP pool configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate DHCP pool input
+      ansible.builtin.assert:
+        that:
+          - pool_name is defined and pool_name | string | trim | length > 0
+          - network is defined and network | string | trim | length > 0
+          - net_mask is defined and net_mask | string | trim | length > 0
+          - lease_type is defined and lease_type | string | trim | lower in ['forever', 'custom']
+          - >-
+            (address_segments | default([]) | length > 0) or
+            ((range_start | default('') | string | trim | length > 0) and
+            (range_end | default('') | string | trim | length > 0))
+          - >-
+            (lease_type | default('') | lower != 'custom') or
+            ((lease_days is defined and lease_days | string | trim is match('^[0-9]+$')) and
+            (lease_hours is defined and lease_hours | string | trim is match('^[0-9]+$')) and
+            (lease_minutes is defined and lease_minutes | string | trim is match('^[0-9]+$')))
+        fail_msg: >-
+          Provide pool_name, network, net_mask, lease_type (Forever or Custom),
+          and one or more address segments. Custom lease also requires
+          lease_days, lease_hours, and lease_minutes.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for DHCP pool configuration set
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/dhcp_pool_config_set_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import ipaddress
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          POOL_NAME = {{ pool_name | string | trim | to_json }}
+          NETWORK = {{ network | string | trim | to_json }}
+          NET_MASK = {{ net_mask | string | trim | to_json }}
+          MASTER_GATEWAY = {{ master_gateway | default('') | string | trim | to_json }}
+          BACKUP_GATEWAY = {{ backup_gateway | default('') | string | trim | to_json }}
+          MASTER_DNS = {{ master_dns_server | default('') | string | trim | to_json }}
+          BACKUP_DNS = {{ backup_dns_server | default('') | string | trim | to_json }}
+          LEASE_TYPE = {{ lease_type | string | trim | upper | to_json }}
+          LEASE_DAYS = {{ lease_days | default('0') | string | trim | to_json }}
+          LEASE_HOURS = {{ lease_hours | default('0') | string | trim | to_json }}
+          LEASE_MINUTES = {{ lease_minutes | default('0') | string | trim | to_json }}
+          ADDRESS_SEGMENTS_INPUT = {{ address_segments | default([]) | to_json }}
+          RANGE_START = {{ range_start | default('') | string | trim | to_json }}
+          RANGE_END = {{ range_end | default('') | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Normalize and validate IPv4 values supplied by the GUI.
+          # --------------------------------------------------------------
+          def valid_ipv4(value, label):
+              try:
+                  return str(ipaddress.IPv4Address(str(value).strip()))
+              except ipaddress.AddressValueError as exc:
+                  raise ValueError(f"{label} must be a valid IPv4 address") from exc
+
+
+          # --------------------------------------------------------------
+          # Parse the GUI address segments, supporting single and batch rows.
+          # --------------------------------------------------------------
+          def parse_address_segments():
+              requested = ADDRESS_SEGMENTS_INPUT
+              if isinstance(requested, str):
+                  requested = json.loads(requested) if requested.strip() else []
+
+              if not requested and RANGE_START and RANGE_END:
+                  requested = [{"start": RANGE_START, "end": RANGE_END}]
+              elif requested and isinstance(requested, dict):
+                  requested = [requested]
+
+              if not isinstance(requested, list) or not requested:
+                  raise ValueError("Provide at least one complete address segment")
+
+              segments = []
+              for item in requested:
+                  if isinstance(item, str):
+                      parts = item.split("-", 1)
+                      start_value = parts[0].strip()
+                      end_value = parts[1].strip() if len(parts) == 2 else ""
+                  elif isinstance(item, dict):
+                      start_value = item.get("start", item.get("range_start", ""))
+                      end_value = item.get("end", item.get("range_end", ""))
+                  else:
+                      raise ValueError("Each address segment must have start and end values")
+
+                  start = valid_ipv4(start_value, "Address Segment start")
+                  end = valid_ipv4(end_value, "Address Segment end")
+                  if int(ipaddress.IPv4Address(start)) > int(ipaddress.IPv4Address(end)):
+                      raise ValueError("Address Segment start must not exceed its end")
+                  segments.append((start, end))
+
+              return segments
+
+
+          # --------------------------------------------------------------
+          # Build the DHCP pool command sequence from GUI fields.
+          # --------------------------------------------------------------
+          def build_pool_config():
+              if not re.fullmatch(r"[A-Za-z0-9_.-]+", POOL_NAME):
+                  raise ValueError(
+                      "pool_name may contain only letters, numbers, underscores, periods, and hyphens"
+                  )
+
+              network = valid_ipv4(NETWORK, "network")
+              mask = valid_ipv4(NET_MASK, "net_mask")
+              try:
+                  ipaddress.IPv4Network(f"{network}/{mask}", strict=False)
+              except ValueError as exc:
+                  raise ValueError("net_mask must be a valid IPv4 subnet mask") from exc
+
+              segments = parse_address_segments()
+              gateways = [
+                  valid_ipv4(value, label)
+                  for value, label in (
+                      (MASTER_GATEWAY, "master_gateway"),
+                      (BACKUP_GATEWAY, "backup_gateway")
+                  ) if value
+              ]
+              dns_servers = [
+                  valid_ipv4(value, label)
+                  for value, label in (
+                      (MASTER_DNS, "master_dns_server"),
+                      (BACKUP_DNS, "backup_dns_server")
+                  ) if value
+              ]
+
+              commands = [
+                  f"ip dhcpd pool {POOL_NAME}",
+                  f"network {network} {mask}"
+              ]
+              if gateways:
+                  commands.append("gateway " + " ".join(gateways))
+              if dns_servers:
+                  commands.append("dns " + " ".join(dns_servers))
+
+              if LEASE_TYPE == "FOREVER":
+                  commands.append("lease infinite")
+              elif LEASE_TYPE == "CUSTOM":
+                  lease_values = (LEASE_DAYS, LEASE_HOURS, LEASE_MINUTES)
+                  if not all(re.fullmatch(r"\d+", value) for value in lease_values):
+                      raise ValueError(
+                          "Custom lease values must be non-negative whole numbers"
+                      )
+                  commands.append(
+                      "lease " + " ".join(str(int(value)) for value in lease_values)
+                  )
+              else:
+                  raise ValueError("lease_type must be Forever or Custom")
+
+              for start, end in segments:
+                  commands.append(f"range {start}-{end}")
+
+              expected = {
+                  "pname": POOL_NAME,
+                  "net": network,
+                  "mask": mask,
+                  "ranges": [f"{start}-{end}" for start, end in segments],
+                  "gateway": gateways,
+                  "dns": dns_servers,
+                  "lease_type": LEASE_TYPE,
+                  "days": int(LEASE_DAYS) if LEASE_TYPE == "CUSTOM" else None,
+                  "hours": int(LEASE_HOURS) if LEASE_TYPE == "CUSTOM" else None,
+                  "minutes": int(LEASE_MINUTES) if LEASE_TYPE == "CUSTOM" else None
+              }
+              return commands, expected
+
+
+          # --------------------------------------------------------------
+          # Read CLI output and continue through any pager prompts.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=90):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse pool JSON and confirm the requested settings.
+          # --------------------------------------------------------------
+          def parse_pool_json(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start < 0 or end < start:
+                  raise ValueError("DHCP pool JSON array not found")
+
+              try:
+                  entries = json.loads(clean[start:end + 1])
+                  if not isinstance(entries, list):
+                      raise ValueError("DHCP pool command did not return a JSON array")
+              except json.JSONDecodeError:
+                  decoder = json.JSONDecoder()
+                  entries = []
+                  position = start + 1
+                  while position < len(clean):
+                      object_start = clean.find("{", position)
+                      if object_start < 0 or object_start > end:
+                          break
+                      try:
+                          entry, object_end = decoder.raw_decode(clean, object_start)
+                      except json.JSONDecodeError:
+                          position = object_start + 1
+                          continue
+                      if isinstance(entry, dict) and "pname" in entry:
+                          entries.append(entry)
+                          position = object_end
+                      else:
+                          position = object_start + 1
+
+              return entries
+
+
+          def split_csv(value):
+              return [item.strip() for item in str(value or "").split(",") if item.strip()]
+
+
+          def verify_pool(entries, expected):
+              pool = next(
+                  (item for item in entries if str(item.get("pname", "")).strip() == expected["pname"]),
+                  None
+              )
+              if pool is None:
+                  raise RuntimeError(f"DHCP pool {expected['pname']!r} was not returned")
+
+              checks = {
+                  "net": expected["net"],
+                  "mask": expected["mask"]
+              }
+              for key, wanted in checks.items():
+                  if str(pool.get(key, "")).strip() != wanted:
+                      raise RuntimeError(
+                          f"DHCP pool verification failed for {key}: "
+                          f"expected {wanted}, got {pool.get(key)}"
+                      )
+
+              actual_ranges = split_csv(pool.get("ranges", ""))
+              if actual_ranges != expected["ranges"]:
+                  raise RuntimeError("DHCP pool Address Segment verification failed")
+              if split_csv(pool.get("gateway", "")) != expected["gateway"]:
+                  raise RuntimeError("DHCP pool Gateway verification failed")
+              if split_csv(pool.get("dns", "")) != expected["dns"]:
+                  raise RuntimeError("DHCP pool DNS verification failed")
+
+              if expected["lease_type"] == "CUSTOM":
+                  actual_lease = tuple(
+                      int(pool.get(key, -1))
+                      for key in ("days", "hours", "minutes")
+                  )
+                  expected_lease = (
+                      expected["days"], expected["hours"], expected["minutes"]
+                  )
+                  if actual_lease != expected_lease:
+                      raise RuntimeError("DHCP pool Custom lease verification failed")
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+
+          try:
+              commands, expected = build_pool_config()
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Login lands in privileged mode (#) on these switches; "enable"
+              # there asks for a password and hangs, so only send it from ">".
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              for command in commands:
+                  stage = f"apply {command}"
+                  run_command(shell, command, stage, timeout=20)
+
+              stage = "exit DHCP pool configuration"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "exit configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+
+              stage = "verify DHCP pool configuration"
+              output = run_command(
+                  shell,
+                  "show ip dhcpd pool-conf json",
+                  stage,
+                  timeout=90
+              )
+              verify_pool(parse_pool_json(output), expected)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute DHCP pool configuration set script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/dhcp_pool_config_set_exec_{{ ansible_host }}.py"
+      register: dhcp_pool_config_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert DHCP pool configuration set result to JSON
+      ansible.builtin.set_fact:
+        dhcp_pool_config_result: "{{ dhcp_pool_config_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display DHCP pool configuration set result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': dhcp_pool_config_result.ip, 'status': dhcp_pool_config_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save DHCP pool configuration set result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_dhcp_pool_config_set.yml"
+        content: |
+          {{ {'ip': dhcp_pool_config_result.ip, 'status': dhcp_pool_config_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if DHCP pool configuration set failed
+      ansible.builtin.fail:
+        msg: >-
+          DHCP pool configuration SET failed during
+          {{ dhcp_pool_config_result.stage | default('execution') }}:
+          {{ dhcp_pool_config_result.error | default('Unknown error') }}
+      when: dhcp_pool_config_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          DHCP pool configuration applied on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_dhcp_pool_config_set.yml
+      when: dhcp_pool_config_result.status == "success"

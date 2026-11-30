@@ -143,6 +143,8 @@ Route::prefix('v0')->group(function () {
         Route::post('changelldp/{hostname}', [App\Api\Controllers\KunalApiController::class, 'changelldp']);
         Route::get('getlldpinterface/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getlldpinterface'])->name('getlldpinterface');
         Route::post('lldp/interface/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldpinterface'])->name('lldp.interface.set');
+        Route::get('lldp/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getlldp100g'])->name('lldp.100g.show');
+        Route::post('lldp/100g/base/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldp100gbase'])->name('lldp.100g.base.set');
         Route::get('portconfig/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportconfiguration'])->name('portconfig.show');
         Route::post('portconfig/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportconfiguration'])->name('portconfig.set');
         Route::get('ratelimit/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getratelimit'])->name('ratelimit.show');
@@ -234,6 +236,8 @@ Route::prefix('v0')->group(function () {
         Route::post('l3/vlanipv6/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setvlaninterfaceipv6'])->name('l3.vlanipv6.set');
         Route::get('l3/igmpproxy/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getigmpproxy'])->name('l3.igmpproxy.show');
         Route::post('l3/igmpproxy/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setigmpproxy'])->name('l3.igmpproxy.set');
+        Route::get('l3/dhcp100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcp100g'])->name('l3.dhcp100g.show');
+        Route::post('l3/dhcp100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcp100g'])->name('l3.dhcp100g.set');
         Route::post('l3/ipv6route/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeleteipv6route'])->name('l3.ipv6route.batchdelete');
         Route::post('l3/staticroute/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletestaticroute'])->name('l3.staticroute.batchdelete');
         Route::post('l3/vlanip/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletevlaninterfaceip'])->name('l3.vlanip.batchdelete');

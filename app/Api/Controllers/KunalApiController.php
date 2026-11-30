@@ -7602,6 +7602,380 @@ public function getvlan($hostname)
         return $this->l3SetResponse($message, $fresh, fn (array $d) => $this->formatL3IgmpProxy($d, $hostname));
     }
 
+    /* ---------------------- DHCP (100G switches) ------------------------ */
+
+    // playbooks/dhcp_config/<dir>/<name>.yml, output/<ip>_<name>.yml
+    private const DHCP100G = [
+        'function'       => 'dhcp_function_config/dhcp_function_config_get',
+        'function_set'   => 'dhcp_function_config/dhcp_function_config_set',
+        'pools'          => 'dhcp_pool_config/dhcp_pool_config_get',
+        'pool_set'       => 'dhcp_pool_config/dhcp_pool_config_set',
+        'pool_edit'      => 'dhcp_pool_config/dhcp_pool_config_edit',
+        'pool_delete'    => 'dhcp_pool_config/dhcp_pool_config_delete',
+        'bindings'       => 'ip_mac_address_bind/ip_mac_address_bind_get',
+        'binding_set'    => 'ip_mac_address_bind/ip_mac_address_bind_set',
+        'binding_edit'   => 'ip_mac_address_bind/ip_mac_address_bind_edit',
+        'binding_delete' => 'ip_mac_address_bind/ip_mac_address_bind_delete',
+        'leases'         => 'dhcp_statistical_info/dhcp_statistical_info_get',
+    ];
+
+    /** The dhcp_config playbooks use the 100G CLI ("show ip dhcpd ... json"). */
+    private function dhcp100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error("This DHCP configuration is only for 100G switches", null);
+    }
+
+    private function dhcp100gOutput(string $hostname, string $key): string
+    {
+        return "{$this->pluginPath}/output/{$hostname}_" . basename(self::DHCP100G[$key]) . ".yml";
+    }
+
+    /**
+     * Run one dhcp_config playbook under the switch's DHCP lock. Its result
+     * file is removed first and must be written by this run with
+     * status: success. Returns [errorResponse|null, parsed result|null].
+     */
+    private function dhcp100gRun(string $hostname, string $key, array $vars = []): array
+    {
+        return $this->run100gPlaybook(
+            $hostname,
+            'dhcp100g',
+            "{$this->pluginPath}/playbooks/dhcp_config/" . self::DHCP100G[$key] . ".yml",
+            $this->dhcp100gOutput($hostname, $key),
+            $vars
+        );
+    }
+
+    /**
+     * Run one of the 100G "<x>_get/_set.yml" playbooks (they print JSON and
+     * save output/<ip>_<name>.yml with status: success) under the switch's
+     * $lock. The result file is removed first, so only a file written by
+     * this run counts. Returns [errorResponse|null, parsed result|null].
+     */
+    private function run100gPlaybook(string $hostname, string $lock, string $playbook, string $file, array $vars = []): array
+    {
+        $hosts = $this->l3Hosts($hostname);
+        if (!$hosts) {
+            return [$this->error("Unknown device {$hostname}", null), null];
+        }
+
+        return $this->l3WithLock($hostname, $lock, function () use ($playbook, $file, $vars, $hosts) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+
+            $vars   = array_filter($vars, fn ($v) => $v !== null && $v !== '' && $v !== []);
+            $output = (string) $this->runAnsiblejs($playbook, $hosts, $vars);
+            $result = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            if (!is_array($result) || strtolower((string) ($result['status'] ?? '')) !== 'success' || $this->ansiblePlaybookFailed($output)) {
+                return [$this->error($this->l3ErrorMessage(null, $output, 'The switch did not answer'), $output), null];
+            }
+
+            return [null, $result];
+        });
+    }
+
+    private function formatDhcp100g(string $key, array $d): array
+    {
+        $split = fn ($v) => array_values(array_filter(array_map('trim', explode(',', (string) $v)), 'strlen'));
+
+        switch ($key) {
+            case 'function':
+                return [
+                    'function'  => (string) ($d['DHCP Function'] ?? 'Disable'),
+                    'server_ip' => $d['DHCP Server IP'] ?? null,
+                ];
+            case 'pools':
+                return array_map(function ($p) use ($split) {
+                    $lease = (string) ($p['Lease time'] ?? '');
+                    preg_match('/(\d+)Day(\d+)Hour(\d+)Minute/i', $lease, $m);
+                    $segments = [];
+                    foreach ($split($p['Address Segment'] ?? '') as $seg) {
+                        [$start, $end] = array_pad(array_map('trim', explode('-', $seg, 2)), 2, '');
+                        $segments[] = ['start' => $start, 'end' => $end ?: $start];
+                    }
+                    $gw  = $split($p['Gateway'] ?? '');
+                    $dns = $split($p['DNS'] ?? '');
+
+                    return [
+                        'pool_name' => (string) ($p['Pool Name'] ?? ''),
+                        'network'   => (string) ($p['Network'] ?? ''),
+                        'net_mask'  => (string) ($p['Net mask'] ?? ''),
+                        'segments'  => $segments,
+                        'master_gateway' => $gw[0] ?? '', 'backup_gateway' => $gw[1] ?? '',
+                        'master_dns_server' => $dns[0] ?? '', 'backup_dns_server' => $dns[1] ?? '',
+                        'lease'     => $lease,
+                        // "lease infinite" has no day/hour/minute values
+                        'forever'   => $lease === '' || (bool) preg_match('/forever|infinite/i', $lease) || ($m && (int) $m[1] + (int) $m[2] + (int) $m[3] === 0),
+                        'lease_days' => (int) ($m[1] ?? 0), 'lease_hours' => (int) ($m[2] ?? 0), 'lease_minutes' => (int) ($m[3] ?? 0),
+                    ];
+                }, is_array($d['pools'] ?? null) ? $d['pools'] : []);
+            case 'bindings':
+                return array_map(fn ($b) => [
+                    'pool_name'   => (string) ($b['Name'] ?? ''),
+                    'ip_address'  => (string) ($b['IP Address'] ?? ''),
+                    'mac_address' => (string) ($b['MAC Address'] ?? ''),
+                ], is_array($d['bindings'] ?? null) ? $d['bindings'] : []);
+            case 'leases':
+                return array_map(fn ($l) => [
+                    'ip_address'  => (string) ($l['IP Address'] ?? ''),
+                    'mac_address' => (string) ($l['MAC Address'] ?? ''),
+                    'hostname'    => (string) ($l['User Hostname'] ?? ''),
+                    'start'       => (string) ($l['Leases Starting Time'] ?? ''),
+                    'end'         => (string) ($l['Leases End Time'] ?? ''),
+                ], is_array($d['leases'] ?? null) ? $d['leases'] : []);
+        }
+
+        return [];
+    }
+
+    /**
+     * GET l3/dhcp100g/show/{section}/{hostname}   section: function|pools|bindings|leases
+     * ?cached=1 returns the last saved result without contacting the switch
+     * (404-style error when there is none); otherwise the switch is read live.
+     */
+    public function getdhcp100g(Request $request, $section, $hostname)
+    {
+        if (!in_array($section, ['function', 'pools', 'bindings', 'leases'], true)) {
+            return $this->error("Unknown DHCP section {$section}", null);
+        }
+        if ($unsupported = $this->dhcp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file  = $this->dhcp100gOutput($hostname, $section);
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+                ? $this->success(['data' => $this->formatDhcp100g($section, $saved), 'cached' => true, 'updated_at' => filemtime($file)])
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->dhcp100gRun($hostname, $section);
+
+        return $error ?: $this->success(['data' => $this->formatDhcp100g($section, $result), 'cached' => false, 'updated_at' => time()]);
+    }
+
+    /**
+     * POST l3/dhcp100g/set/{hostname}
+     *   action: function | pool_set | pool_edit | pool_delete | binding_set | binding_edit | binding_delete
+     * Returns the re-read section (function, pools or bindings) as data.
+     */
+    public function setdhcp100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->dhcp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $action = (string) $request->input('action');
+        $ip     = ['required', 'ipv4'];
+        $pool   = ['required', 'string', 'max:32', 'regex:/^[A-Za-z0-9_.-]+$/'];
+        $mac    = ['required', 'string', 'regex:/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/'];
+        $poolRules = [
+            'pool_name' => $pool, 'network' => $ip, 'net_mask' => ['required', 'string', $this->l3NetmaskRule(false)],
+            'master_gateway' => 'nullable|ipv4', 'backup_gateway' => 'nullable|ipv4',
+            'master_dns_server' => 'nullable|ipv4', 'backup_dns_server' => 'nullable|ipv4',
+            'lease_type' => 'required|in:Forever,Custom',
+            'lease_days' => 'required_if:lease_type,Custom|nullable|integer|min:0|max:365',
+            'lease_hours' => 'required_if:lease_type,Custom|nullable|integer|min:0|max:23',
+            'lease_minutes' => 'required_if:lease_type,Custom|nullable|integer|min:0|max:59',
+            'address_segments' => 'required|array|min:1|max:8',
+            'address_segments.*.start' => $ip, 'address_segments.*.end' => $ip,
+        ];
+
+        [$rules, $section, $message] = match ($action) {
+            'function'       => [['dhcp_function' => 'required|in:Disable,SERVER,RELAY', 'dhcp_server_ip' => 'required_if:dhcp_function,RELAY|nullable|ipv4'], 'function', 'DHCP function set'],
+            'pool_set'       => [$poolRules, 'pools', 'DHCP pool saved'],
+            'pool_edit'      => [$poolRules + ['old_pool_name' => $pool], 'pools', 'DHCP pool updated'],
+            'pool_delete'    => [['pool_names' => 'required|array|min:1', 'pool_names.*' => $pool], 'pools', 'DHCP pool deleted'],
+            'binding_set'    => [['pool_name' => $pool, 'ip_address' => $ip, 'mac_address' => $mac], 'bindings', 'IP-MAC binding added'],
+            'binding_edit'   => [['pool_name' => $pool, 'old_ip_address' => $ip, 'ip_address' => $ip, 'mac_address' => $mac], 'bindings', 'IP-MAC binding updated'],
+            'binding_delete' => [['bindings' => 'required|array|min:1', 'bindings.*.pool_name' => $pool, 'bindings.*.ip_address' => $ip], 'bindings', 'IP-MAC binding deleted'],
+            default          => [null, null, null],
+        };
+        if ($rules === null) {
+            return $this->l3ValidationError('action', 'Unknown action.');
+        }
+
+        $vars = $request->validate($rules);
+        $key  = $action === 'function' ? 'function_set' : $action;
+
+        if (isset($vars['mac_address'])) {
+            $vars['mac_address'] = strtolower(str_replace('-', ':', $vars['mac_address']));
+        }
+        if (isset($vars['address_segments'])) {
+            foreach ($vars['address_segments'] as $seg) {
+                if (ip2long($seg['start']) > ip2long($seg['end'])) {
+                    return $this->l3ValidationError('address_segments', "Address segment {$seg['start']} - {$seg['end']}: start must not be after end.");
+                }
+            }
+            $vars['address_segments'] = array_values($vars['address_segments']);
+        }
+        if (($vars['lease_type'] ?? null) === 'Forever') {
+            unset($vars['lease_days'], $vars['lease_hours'], $vars['lease_minutes']);
+        }
+
+        [$error] = $this->dhcp100gRun($hostname, $key, $vars);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->dhcp100gRun($hostname, $section);
+
+        return $this->success([
+            'message' => $readError ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'section' => $section,
+            'data'    => $readError ? null : $this->formatDhcp100g($section, $fresh),
+        ]);
+    }
+
+    /* ---------------------- LLDP (100G switches) ------------------------ */
+
+    // playbooks/lldp/switchv1alphabridge/100g/<path>.yml -> output/<ip>_<basename>.yml
+    private const LLDP100G = [
+        'base'       => 'lldp_base_config/lldp_base_config_get',
+        'base_set'   => 'lldp_base_config/lldp_base_config_set',
+        'ports'      => 'lldp_config/lldp_port_config/lldp_port_config_get',
+        'neighbours' => 'lldp_neighbour_info/lldp_neighbour_info_get',
+        'statistics' => 'lldp_statistics/lldp_statistics_get',
+    ];
+
+    private function lldp100gFile(string $hostname, string $key): string
+    {
+        return "{$this->pluginPath}/output/{$hostname}_" . basename(self::LLDP100G[$key]) . ".yml";
+    }
+
+    private function lldp100gRun(string $hostname, string $key, array $vars = []): array
+    {
+        return $this->run100gPlaybook(
+            $hostname,
+            'lldp100g',
+            "{$this->pluginPath}/playbooks/lldp/switchv1alphabridge/100g/" . self::LLDP100G[$key] . ".yml",
+            $this->lldp100gFile($hostname, $key),
+            $vars
+        );
+    }
+
+    private function lldp100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['family'] ?? null) === 'switchv1alphabridge' && ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error("This LLDP configuration is only for 100G V1 switches", null);
+    }
+
+    private function formatLldp100g(string $key, array $d): array
+    {
+        $list = fn (string $k) => is_array($d[$k] ?? null) ? $d[$k] : [];
+
+        switch ($key) {
+            case 'base':
+                return [
+                    'enable_lldp' => strcasecmp((string) ($d['Enable LLDP'] ?? ''), 'Enable') === 0 ? 'Enable' : 'Disable',
+                    'holdtime'    => (int) ($d['HoldTime'] ?? 0),
+                    'reinit'      => (int) ($d['Reinit'] ?? 0),
+                    'send_period' => (int) ($d['Send Period'] ?? 0),
+                ];
+            case 'ports':
+                return array_map(fn ($p) => [
+                    'interface' => (string) ($p['Interface'] ?? ''),
+                    'rx'        => (string) ($p['Rx LLDP Package'] ?? ''),
+                    'tx'        => (string) ($p['Tx LLDP Package'] ?? ''),
+                ], $list('ports'));
+            case 'neighbours':
+                return array_map(fn ($n) => [
+                    'device_name'     => (string) ($n['Device Name'] ?? ''),
+                    'local_interface' => (string) ($n['Local Interface'] ?? ''),
+                    'hold_time'       => (int) ($n['Hold Time'] ?? 0),
+                    'peer_port'       => (string) ($n['Peer Port'] ?? ''),
+                    'capability'      => (string) ($n['Capability'] ?? ''),
+                    'mng_address'     => (string) ($n['Neighbour Mng Address'] ?? ''),
+                ], $list('neighbours'));
+            case 'statistics':
+                return array_map(fn ($r) => [
+                    'port'             => (string) ($r['Port'] ?? ''),
+                    'frames_out'       => (int) ($r['Frames Out'] ?? 0),
+                    'ages_out'         => (int) ($r['Ages Out'] ?? 0),
+                    'frames_discarded' => (int) ($r['Frames Discarded'] ?? 0),
+                    'frames_in_error'  => (int) ($r['Frames Received In Error'] ?? 0),
+                    'frames_in'        => (int) ($r['Frames Received In'] ?? 0),
+                    'tlvs_discarded'   => (int) ($r['Frames TLVs Discarded'] ?? 0),
+                    'tlvs_unrecognized'=> (int) ($r['Frames TLVs Unrecognized'] ?? 0),
+                ], $list('statistics'));
+        }
+
+        return [];
+    }
+
+    /**
+     * GET lldp/100g/show/{section}/{hostname}   section: base|ports|neighbours|statistics
+     * ?cached=1 returns the last saved result without contacting the switch.
+     */
+    public function getlldp100g(Request $request, $section, $hostname)
+    {
+        if (!in_array($section, ['base', 'ports', 'neighbours', 'statistics'], true)) {
+            return $this->error("Unknown LLDP section {$section}", null);
+        }
+        if ($unsupported = $this->lldp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file  = $this->lldp100gFile($hostname, $section);
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+                ? $this->success(['data' => $this->formatLldp100g($section, $saved), 'cached' => true, 'updated_at' => filemtime($file)])
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->lldp100gRun($hostname, $section);
+
+        return $error ?: $this->success(['data' => $this->formatLldp100g($section, $result), 'cached' => false, 'updated_at' => time()]);
+    }
+
+    /** POST lldp/100g/base/set/{hostname}: enable_lldp, holdtime, reinit, send_period (all four are applied). */
+    public function setlldp100gbase(Request $request, $hostname)
+    {
+        if ($unsupported = $this->lldp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $vars = $request->validate([
+            'enable_lldp' => 'required|in:Enable,Disable',
+            'holdtime'    => 'required|integer|min:0|max:65535',
+            'reinit'      => 'required|integer|min:1|max:10',
+            'send_period' => 'required|integer|min:5|max:65534',
+        ]);
+        // 0 is a valid hold time; keep it through run100gPlaybook's empty-value filter
+        $vars = array_map('strval', $vars);
+
+        [$error] = $this->lldp100gRun($hostname, 'base_set', $vars);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->lldp100gRun($hostname, 'base');
+
+        return $this->success([
+            'message' => $readError ? 'LLDP base config saved, but re-reading the switch failed - press Refresh' : 'LLDP base config saved',
+            'data'    => $readError ? null : $this->formatLldp100g('base', $fresh),
+        ]);
+    }
+
     /* ---------------------------- IPv6 ROUTE ---------------------------- */
 
     private function formatL3Ipv6Route(array $d): array

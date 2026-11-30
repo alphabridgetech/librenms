@@ -1,0 +1,324 @@
+# ==========================================
+# lldp_statistics_get.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Get LLDP Statistics
+# =============================================================================
+#
+# Description:
+# Runs `show lldp-json info statistics` and returns the rows displayed in the
+# LLDP Statistics GUI.
+#
+# GUI Fields:
+#   Port, Frames Out, Ages Out, Frames Discarded, Frames Received In Error,
+#   Frames Received In, Frames TLVs Discarded, Frames TLVs Unrecognized
+#
+# Command:
+#   show lldp-json info statistics
+#
+# Output:
+#   output/<switch_ip>_lldp_statistics_get.yml
+# =============================================================================
+
+- name: Get LLDP statistics
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for LLDP statistics get
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/lldp_statistics_get_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through each pagination prompt until the prompt
+          # returns. Sending a space advances the switch pager.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=120):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run one CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=120):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse LLDP statistics JSON into the GUI table fields.
+          # --------------------------------------------------------------
+          def parse_lldp_statistics(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start < 0 or end < start:
+                  raise ValueError("LLDP statistics JSON array not found")
+
+              try:
+                  entries = json.loads(clean[start:end + 1])
+              except json.JSONDecodeError:
+                  # Recover complete port entries if logs interrupt separators.
+                  decoder = json.JSONDecoder()
+                  entries = []
+                  position = start + 1
+                  while position < len(clean):
+                      object_start = clean.find("{", position)
+                      if object_start < 0 or object_start > end:
+                          break
+                      try:
+                          entry, object_end = decoder.raw_decode(
+                              clean, object_start
+                          )
+                      except json.JSONDecodeError:
+                          position = object_start + 1
+                          continue
+                      if isinstance(entry, dict) and "port" in entry:
+                          entries.append(entry)
+                          position = object_end
+                      else:
+                          position = object_start + 1
+
+              if not isinstance(entries, list):
+                  raise ValueError("LLDP statistics command did not return a JSON array")
+
+              fields = (
+                  ("framesOut", "Frames Out"),
+                  ("agesOut", "Ages Out"),
+                  ("framesDiscarded", "Frames Discarded"),
+                  ("framesReceivedInError", "Frames Received In Error"),
+                  ("framesReceivedIn", "Frames Received In"),
+                  ("framesTlvsDiscarded", "Frames TLVs Discarded"),
+                  ("framesTlvsUnrecognized", "Frames TLVs Unrecognized")
+              )
+              result = []
+              for entry in entries:
+                  if not isinstance(entry, dict):
+                      raise ValueError("Unexpected LLDP statistics JSON entry")
+                  required = ("port",) + tuple(key for key, _ in fields)
+                  missing = [key for key in required if entry.get(key) is None]
+                  if missing:
+                      raise ValueError(
+                          "LLDP statistics entry is missing fields: "
+                          + ", ".join(missing)
+                      )
+
+                  row = {"Port": str(entry["port"]).strip()}
+                  for key, label in fields:
+                      try:
+                          row[label] = int(entry[key])
+                      except (TypeError, ValueError) as exc:
+                          raise ValueError(
+                              f"Invalid {label} counter for {entry['port']}: "
+                              f"{entry[key]}"
+                          ) from exc
+                  result.append(row)
+
+              return result
+
+          ssh = None
+          shell = None
+          stage = "SSH connection"
+
+          try:
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "show lldp-json info statistics"
+              output = run_command(shell, "show lldp-json info statistics", stage)
+
+              stage = "parse LLDP statistics"
+              statistics = parse_lldp_statistics(output)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "statistics": statistics,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute LLDP statistics get script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/lldp_statistics_get_exec_{{ ansible_host }}.py"
+      register: lldp_statistics_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert LLDP statistics result to JSON
+      ansible.builtin.set_fact:
+        lldp_statistics_result: "{{ lldp_statistics_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display LLDP statistics result
+      ansible.builtin.debug:
+        msg: "{{ lldp_statistics_result.statistics | to_nice_yaml(sort_keys=False) }}"
+      when: lldp_statistics_result.status == "success"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save LLDP statistics result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_lldp_statistics_get.yml"
+        content: |
+          {{ lldp_statistics_result | to_nice_yaml(sort_keys=False) }}
+      when: lldp_statistics_result.status == "success"
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if LLDP statistics get failed
+      ansible.builtin.fail:
+        msg: >-
+          LLDP statistics GET failed during
+          {{ lldp_statistics_result.stage | default('execution') }}:
+          {{ lldp_statistics_result.error | default('Unknown error') }}
+      when: lldp_statistics_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          LLDP statistics retrieved successfully. Result saved to
+          output/{{ ansible_host }}_lldp_statistics_get.yml
+      when: lldp_statistics_result.status == "success"

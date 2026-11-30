@@ -1,0 +1,443 @@
+# ==========================================
+# dhcp_function_config_set.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Set DHCP Function Configuration
+# =============================================================================
+#
+# Description:
+# Sets the DHCP Function GUI selection to Disable, SERVER, or RELAY.
+# A DHCP server IP is required when selecting RELAY.
+#
+# Input:
+#   dhcp_function   - Disable, SERVER, or RELAY
+#   dhcp_server_ip  - DHCP server IPv4 address; required for RELAY
+#
+# Example:
+# ansible-playbook -i inventory/192.168.0.1.yml \
+#   playbooks/dhcp_config/dhcp_function_config/dhcp_function_config_set.yml \
+#   -e "dhcp_function=RELAY dhcp_server_ip=11.1.1.1"
+#
+# Output:
+#   output/<switch_ip>_dhcp_function_config_set.yml
+# =============================================================================
+
+- name: Set DHCP function configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate DHCP function input
+      ansible.builtin.assert:
+        that:
+          - dhcp_function is defined and dhcp_function | string | trim | length > 0
+          - dhcp_function | string | trim | lower in ['disable', 'server', 'relay']
+          - >-
+            (dhcp_function | default('') | lower != 'relay') or
+            (dhcp_server_ip is defined and dhcp_server_ip | string | trim | length > 0)
+        fail_msg: >-
+          Set dhcp_function to Disable, SERVER, or RELAY. Provide
+          dhcp_server_ip when dhcp_function is RELAY.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for DHCP function configuration set
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/dhcp_function_config_set_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import ipaddress
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          DHCP_FUNCTION = {{ dhcp_function | string | trim | upper | to_json }}
+          DHCP_SERVER_IP = {{ dhcp_server_ip | default('') | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output until the switch prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse one DHCP state JSON response.
+          # --------------------------------------------------------------
+          def parse_state(output, command_name):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              object_start = re.search(r'(?m)^[ \t]*\{', clean)
+              if object_start is None:
+                  raise ValueError(f"{command_name} JSON object not found")
+
+              try:
+                  result, _ = json.JSONDecoder().raw_decode(
+                      clean, object_start.start()
+                  )
+              except json.JSONDecodeError as exc:
+                  raise ValueError(f"Unable to parse {command_name} JSON") from exc
+
+              if not isinstance(result, dict):
+                  raise ValueError(f"{command_name} result is not a JSON object")
+              state = str(result.get("state", "")).strip().lower()
+              if state not in ("enable", "disable"):
+                  raise ValueError(
+                      f"Unexpected {command_name} state: {state!r}"
+                  )
+              return state, result
+
+
+          # --------------------------------------------------------------
+          # Read the current DHCP server and relay modes.
+          # --------------------------------------------------------------
+          def get_current_state(shell):
+              server_output = run_command(
+                  shell,
+                  "show ip dhcpd state json",
+                  "read DHCP server state",
+                  timeout=30
+              )
+              server_state, _ = parse_state(
+                  server_output, "DHCP server state"
+              )
+              if server_state == "enable":
+                  return {
+                      "server_enabled": True,
+                      "relay_enabled": False,
+                      "server_ip": ""
+                  }
+
+              relay_output = run_command(
+                  shell,
+                  "show ip dhcpr json",
+                  "read DHCP relay state",
+                  timeout=30
+              )
+              relay_state, relay_result = parse_state(
+                  relay_output, "DHCP relay state"
+              )
+              server_ip = str(relay_result.get("serverIP", "")).strip()
+
+              return {
+                  "server_enabled": False,
+                  "relay_enabled": relay_state == "enable",
+                  "server_ip": server_ip
+              }
+
+
+          # --------------------------------------------------------------
+          # Build mode transition commands, disabling the active opposite
+          # mode before enabling the requested mode.
+          # --------------------------------------------------------------
+          def build_commands(current):
+              target = DHCP_FUNCTION.strip().upper()
+              if target not in ("DISABLE", "SERVER", "RELAY"):
+                  raise ValueError(
+                      "dhcp_function must be Disable, SERVER, or RELAY"
+                  )
+
+              commands = []
+              if target == "DISABLE":
+                  if current["relay_enabled"]:
+                      commands.append("no ip dhcpr enable")
+                  if current["server_enabled"]:
+                      commands.append("no ip dhcpd enable")
+              elif target == "SERVER":
+                  if current["relay_enabled"]:
+                      commands.append("no ip dhcpr enable")
+                  if not current["server_enabled"]:
+                      commands.append("ip dhcpd enable")
+              else:
+                  try:
+                      server_ip = str(ipaddress.ip_address(DHCP_SERVER_IP))
+                  except ValueError as exc:
+                      raise ValueError(
+                          "dhcp_server_ip must be a valid IPv4 address"
+                      ) from exc
+                  if ipaddress.ip_address(server_ip).version != 4:
+                      raise ValueError("dhcp_server_ip must be an IPv4 address")
+
+                  if current["server_enabled"]:
+                      commands.append("no ip dhcpd enable")
+                  if (
+                      not current["relay_enabled"]
+                      or current["server_ip"] != server_ip
+                  ):
+                      commands.append(
+                          f"ip dhcpr enable serverIP {server_ip}"
+                      )
+
+              return commands
+
+
+          # --------------------------------------------------------------
+          # Confirm the requested mode and relay server IP are active.
+          # --------------------------------------------------------------
+          def verify_state(current):
+              target = DHCP_FUNCTION.strip().upper()
+              if target == "DISABLE":
+                  matched = not current["server_enabled"] and not current["relay_enabled"]
+              elif target == "SERVER":
+                  matched = current["server_enabled"] and not current["relay_enabled"]
+              else:
+                  matched = (
+                      current["relay_enabled"]
+                      and not current["server_enabled"]
+                      and current["server_ip"] == str(
+                          ipaddress.ip_address(DHCP_SERVER_IP)
+                      )
+                  )
+              if not matched:
+                  raise RuntimeError(
+                      f"Switch DHCP state does not match requested {target} mode"
+                  )
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+
+          try:
+              target = DHCP_FUNCTION.strip().upper()
+              if target not in ("DISABLE", "SERVER", "RELAY"):
+                  raise ValueError(
+                      "dhcp_function must be Disable, SERVER, or RELAY"
+                  )
+              if target == "RELAY":
+                  try:
+                      relay_ip = ipaddress.ip_address(DHCP_SERVER_IP)
+                  except ValueError as exc:
+                      raise ValueError(
+                          "dhcp_server_ip must be a valid IPv4 address"
+                      ) from exc
+                  if relay_ip.version != 4:
+                      raise ValueError("dhcp_server_ip must be an IPv4 address")
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Login lands in privileged mode (#) on these switches; "enable"
+              # there asks for a password and hangs, so only send it from ">".
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "read current DHCP state"
+              current = get_current_state(shell)
+              commands = build_commands(current)
+
+              if commands:
+                  stage = "configuration mode"
+                  run_command(shell, "config", stage, timeout=10)
+
+                  for command in commands:
+                      stage = f"apply {command}"
+                      run_command(shell, command, stage, timeout=30)
+
+                  stage = "exit configuration mode"
+                  run_command(shell, "exit", stage, timeout=10)
+
+                  stage = "save configuration"
+                  run_command(shell, "write", stage, timeout=30)
+
+              stage = "verify DHCP function configuration"
+              verify_until = time.monotonic() + 20
+              last_error = None
+              while time.monotonic() < verify_until:
+                  try:
+                      current = get_current_state(shell)
+                      verify_state(current)
+                      last_error = None
+                      break
+                  except Exception as exc:
+                      last_error = exc
+                      time.sleep(1)
+              if last_error is not None:
+                  raise last_error
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute DHCP function configuration set script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/dhcp_function_config_set_exec_{{ ansible_host }}.py"
+      register: dhcp_function_config_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert DHCP function configuration set result to JSON
+      ansible.builtin.set_fact:
+        dhcp_function_config_result: "{{ dhcp_function_config_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display DHCP function configuration set result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': dhcp_function_config_result.ip, 'status': dhcp_function_config_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save DHCP function configuration set result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_dhcp_function_config_set.yml"
+        content: |
+          {{ {'ip': dhcp_function_config_result.ip, 'status': dhcp_function_config_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if DHCP function configuration set failed
+      ansible.builtin.fail:
+        msg: >-
+          DHCP function configuration SET failed during
+          {{ dhcp_function_config_result.stage | default('execution') }}:
+          {{ dhcp_function_config_result.error | default('Unknown error') }}
+      when: dhcp_function_config_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          DHCP function configuration updated on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_dhcp_function_config_set.yml
+      when: dhcp_function_config_result.status == "success"

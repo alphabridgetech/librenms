@@ -1,0 +1,457 @@
+# ==========================================
+# ip_mac_address_bind_set.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Set DHCP IP MAC Address Binding
+# =============================================================================
+#
+# Description:
+# Adds an IP MAC binding to an existing DHCP pool. The pool must have a
+# network configured, and the binding IP must belong to that network.
+#
+# GUI Fields:
+#   Name, IP Address, MAC Address
+#
+# Input:
+#   pool_name, ip_address, mac_address
+#
+# Example:
+# ansible-playbook -i inventory/192.168.0.1.yml \
+#   playbooks/dhcp_config/ip_mac_address_bind/ip_mac_address_bind_set.yml \
+#   -e "pool_name=hello ip_address=192.168.2.10 mac_address=60:dd:8e:1c:3d:d3"
+#
+# Output:
+#   output/<switch_ip>_ip_mac_address_bind_set.yml
+# =============================================================================
+
+- name: Set DHCP IP MAC address binding
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate DHCP IP MAC binding input
+      ansible.builtin.assert:
+        that:
+          - pool_name is defined and pool_name | string | trim | length > 0
+          - ip_address is defined and ip_address | string | trim | length > 0
+          - mac_address is defined and mac_address | string | trim | length > 0
+        fail_msg: Provide pool_name, ip_address, and mac_address.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for DHCP IP MAC address binding set
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ip_mac_address_bind_set_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import ipaddress
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          POOL_NAME = {{ pool_name | string | trim | to_json }}
+          IP_ADDRESS = {{ ip_address | string | trim | to_json }}
+          MAC_ADDRESS = {{ mac_address | string | trim | lower | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|'
+              r'must config pool network ip address first)\b|'
+              r'\bexecute\s+Fail\(-?\d+\)'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through paging until the prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a command and reject switch command failures.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=60):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse pool JSON and return the selected pool's network.
+          # --------------------------------------------------------------
+          def parse_pool_json(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start >= 0 and end >= start:
+                  try:
+                      pools = json.loads(clean[start:end + 1])
+                  except json.JSONDecodeError:
+                      # Recover full pool objects if command logs interrupt
+                      # separators inside the JSON array.
+                      pools = []
+                      decoder = json.JSONDecoder()
+                      position = start + 1
+                      while position < end:
+                          object_start = clean.find("{", position)
+                          if object_start < 0 or object_start > end:
+                              break
+                          try:
+                              entry, object_end = decoder.raw_decode(
+                                  clean, object_start
+                              )
+                          except json.JSONDecodeError:
+                              position = object_start + 1
+                              continue
+                          if isinstance(entry, dict) and "pname" in entry:
+                              pools.append(entry)
+                              position = object_end
+                          else:
+                              position = object_start + 1
+              else:
+                  # Some firmware versions may return one object instead of
+                  # an array when only one pool is configured.
+                  object_start = re.search(r'(?m)^[ \t]*\{', clean)
+                  if object_start is None:
+                      raise ValueError("DHCP pool JSON was not found")
+                  try:
+                      entry, _ = json.JSONDecoder().raw_decode(
+                          clean, object_start.start()
+                      )
+                  except json.JSONDecodeError as exc:
+                      raise ValueError("Unable to parse DHCP pool JSON") from exc
+                  pools = [entry] if isinstance(entry, dict) else entry
+              if not isinstance(pools, list):
+                  raise ValueError("DHCP pool command did not return a JSON array")
+              if not pools:
+                  raise ValueError(
+                      "No complete DHCP pool records could be parsed from switch output"
+                  )
+              return pools
+
+
+          # --------------------------------------------------------------
+          # Confirm the selected pool has a network and the IP belongs to it.
+          # --------------------------------------------------------------
+          def validate_binding(pool_entries):
+              try:
+                  address = ipaddress.IPv4Address(IP_ADDRESS)
+              except ipaddress.AddressValueError as exc:
+                  raise ValueError("ip_address must be a valid IPv4 address") from exc
+
+              if not re.fullmatch(r"[A-Za-z0-9_.-]+", POOL_NAME):
+                  raise ValueError(
+                      "pool_name may contain only letters, numbers, underscores, periods, and hyphens"
+                  )
+              if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", MAC_ADDRESS):
+                  raise ValueError("mac_address must be a colon-separated MAC address")
+
+              pool = next(
+                  (entry for entry in pool_entries
+                   if str(entry.get("pname", "")).strip() == POOL_NAME),
+                  None
+              )
+              if pool is None:
+                  raise ValueError(f"DHCP pool {POOL_NAME!r} was not found")
+
+              network_address = str(pool.get("net", "")).strip()
+              net_mask = str(pool.get("mask", "")).strip()
+              if not network_address or not net_mask:
+                  raise ValueError(
+                      "Must config pool network ip address first. "
+                      "Configure the DHCP pool network before adding a binding."
+                  )
+              try:
+                  network = ipaddress.IPv4Network(
+                      f"{network_address}/{net_mask}", strict=False
+                  )
+              except ValueError as exc:
+                  raise ValueError(
+                      f"DHCP pool {POOL_NAME!r} has an invalid network or mask"
+                  ) from exc
+
+              if address not in network:
+                  raise ValueError(
+                      "IP address must be within the network. "
+                      f"Pool {POOL_NAME!r} network is "
+                      f"{network.network_address}/{network.netmask}."
+                  )
+              return str(address)
+
+
+          # --------------------------------------------------------------
+          # Parse DHCP IP MAC binding JSON for verification.
+          # --------------------------------------------------------------
+          def parse_bindings(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start >= 0 and end >= start:
+                  try:
+                      bindings = json.loads(clean[start:end + 1])
+                  except json.JSONDecodeError:
+                      # Recover complete binding records if command logs
+                      # interrupt array separators.
+                      bindings = []
+                      decoder = json.JSONDecoder()
+                      position = start + 1
+                      while position < end:
+                          object_start = clean.find("{", position)
+                          if object_start < 0 or object_start > end:
+                              break
+                          try:
+                              entry, object_end = decoder.raw_decode(
+                                  clean, object_start
+                              )
+                          except json.JSONDecodeError:
+                              position = object_start + 1
+                              continue
+                          if isinstance(entry, dict) and "pname" in entry:
+                              bindings.append(entry)
+                              position = object_end
+                          else:
+                              position = object_start + 1
+              else:
+                  object_start = re.search(r'(?m)^[ \t]*\{', clean)
+                  if object_start is None:
+                      raise ValueError("DHCP IP MAC binding JSON was not found")
+                  try:
+                      entry, _ = json.JSONDecoder().raw_decode(
+                          clean, object_start.start()
+                      )
+                  except json.JSONDecodeError as exc:
+                      raise ValueError(
+                          "Unable to parse DHCP IP MAC binding JSON"
+                      ) from exc
+                  bindings = [entry] if isinstance(entry, dict) else entry
+              if not isinstance(bindings, list):
+                  raise ValueError("DHCP binding command did not return a JSON array")
+              return bindings
+
+
+          ssh = None
+          shell = None
+          stage = "SSH connection"
+          try:
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Login lands in privileged mode (#) on these switches; "enable"
+              # there asks for a password and hangs, so only send it from ">".
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "read DHCP pool configuration"
+              pool_output = run_command(
+                  shell,
+                  "show ip dhcpd pool-conf json",
+                  stage,
+                  timeout=90
+              )
+              stage = "validate DHCP pool network and binding IP"
+              normalized_ip = validate_binding(parse_pool_json(pool_output))
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+              stage = f"select DHCP pool {POOL_NAME}"
+              run_command(shell, f"ip dhcpd pool {POOL_NAME}", stage, timeout=20)
+              stage = "add IP MAC address binding"
+              run_command(
+                  shell,
+                  f"ip-bind {normalized_ip} mac {MAC_ADDRESS}",
+                  stage,
+                  timeout=20
+              )
+              stage = "exit DHCP pool configuration"
+              run_command(shell, "exit", stage, timeout=10)
+              stage = "exit configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+
+              stage = "verify DHCP IP MAC address binding"
+              binding_output = run_command(
+                  shell,
+                  "show ip dhcpd ip-bind json",
+                  stage,
+                  timeout=90
+              )
+              bindings = parse_bindings(binding_output)
+              found = any(
+                  str(item.get("pname", "")).strip() == POOL_NAME
+                  and str(item.get("ip", "")).strip() == normalized_ip
+                  and str(item.get("mac", "")).strip().lower() == MAC_ADDRESS
+                  for item in bindings
+              )
+              if not found:
+                  raise RuntimeError("DHCP IP MAC address binding was not returned after configuration")
+
+              print(json.dumps({"ip": HOST, "status": "success"}, indent=4))
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute DHCP IP MAC address binding set script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ip_mac_address_bind_set_exec_{{ ansible_host }}.py"
+      register: ip_mac_address_bind_set_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert DHCP IP MAC address binding set result to JSON
+      ansible.builtin.set_fact:
+        ip_mac_address_bind_set_result: "{{ ip_mac_address_bind_set_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display DHCP IP MAC address binding set result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': ip_mac_address_bind_set_result.ip, 'status': ip_mac_address_bind_set_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save DHCP IP MAC address binding set result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ip_mac_address_bind_set.yml"
+        content: |
+          {{ {'ip': ip_mac_address_bind_set_result.ip, 'status': ip_mac_address_bind_set_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if DHCP IP MAC address binding set failed
+      ansible.builtin.fail:
+        msg: >-
+          DHCP IP MAC address binding SET failed during
+          {{ ip_mac_address_bind_set_result.stage | default('execution') }}:
+          {{ ip_mac_address_bind_set_result.error | default('Unknown error') }}
+      when: ip_mac_address_bind_set_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          DHCP IP MAC address binding applied on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_ip_mac_address_bind_set.yml
+      when: ip_mac_address_bind_set_result.status == "success"

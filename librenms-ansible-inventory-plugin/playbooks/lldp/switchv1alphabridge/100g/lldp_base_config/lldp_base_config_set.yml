@@ -1,0 +1,304 @@
+# ==========================================
+# lldp_base_config_set.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Set LLDP Base Configuration
+# =============================================================================
+#
+# Description:
+# Sets the four fields displayed in the LLDP Base Config GUI.
+#
+# Input:
+#   enable_lldp - Enable or Disable
+#   holdtime    - 0 to 65535 seconds
+#   reinit      - 1 to 10 seconds
+#   send_period - 5 to 65534 seconds
+#
+# Example:
+# ansible-playbook -i inventory/192.168.200.241.yml \
+#   playbooks/lldp/switchv1alphabridge/100g/lldp_base_config/lldp_base_config_set.yml \
+#   -e "enable_lldp=Disable holdtime=100 reinit=6 send_period=5"
+#
+# Output:
+#   output/<switch_ip>_lldp_base_config_set.yml
+# =============================================================================
+
+- name: Set LLDP base configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate LLDP base configuration input
+      ansible.builtin.assert:
+        that:
+          - enable_lldp is defined and enable_lldp | string | trim | length > 0
+          - holdtime is defined and holdtime | string | trim is match('^[0-9]+$')
+          - reinit is defined and reinit | string | trim is match('^[0-9]+$')
+          - send_period is defined and send_period | string | trim is match('^[0-9]+$')
+          - (holdtime | int) >= 0 and (holdtime | int) <= 65535
+          - (reinit | int) >= 1 and (reinit | int) <= 10
+          - (send_period | int) >= 5 and (send_period | int) <= 65534
+          - enable_lldp | string | trim | lower in ['enable', 'enabled', 'disable', 'disabled']
+        fail_msg: >-
+          Provide enable_lldp (Enable/Disable), holdtime (0-65535),
+          reinit (1-10), and send_period (5-65534).
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for LLDP base configuration set
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/lldp_base_config_set_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          ENABLE_LLDP = {{ enable_lldp | string | trim | to_json }}
+          HOLDTIME = {{ holdtime | string | trim | to_json }}
+          REINIT = {{ reinit | string | trim | to_json }}
+          SEND_PERIOD = {{ send_period | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output until the switch prompt returns.
+          # Supports EXEC prompts and prompts such as hi(config).
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=30):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run one CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = ANSI_RE.sub(
+                  "", read_until_prompt(shell, stage, timeout)
+              ).replace("\r", "")
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Validate GUI values and map them to LLDP CLI commands.
+          # --------------------------------------------------------------
+          def build_commands():
+              lldp_state = ENABLE_LLDP.strip().lower()
+              if lldp_state not in ("enable", "enabled", "disable", "disabled"):
+                  raise ValueError("enable_lldp must be Enable or Disable")
+
+              for field, value, minimum, maximum in (
+                  ("holdtime", HOLDTIME, 0, 65535),
+                  ("reinit", REINIT, 1, 10),
+                  ("send_period", SEND_PERIOD, 5, 65534)
+              ):
+                  if not re.fullmatch(r"\d+", str(value)):
+                      raise ValueError(f"{field} must be an integer")
+                  if not minimum <= int(value) <= maximum:
+                      raise ValueError(
+                          f"{field} must be from {minimum} to {maximum}"
+                      )
+
+              commands = [
+                  "lldp run"
+                  if lldp_state in ("enable", "enabled")
+                  else "no lldp run",
+                  f"lldp holdtime {int(HOLDTIME)}",
+                  f"lldp reinit {int(REINIT)}",
+                  f"lldp timer {int(SEND_PERIOD)}"
+              ]
+              return commands
+
+
+          shell = None
+          ssh = None
+          stage = "input validation"
+
+          try:
+              commands = build_commands()
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              for command in commands:
+                  stage = f"apply {command}"
+                  run_command(shell, command, stage, timeout=15)
+
+              stage = "exit configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute LLDP base configuration set script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/lldp_base_config_set_exec_{{ ansible_host }}.py"
+      register: lldp_base_config_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert LLDP base configuration set result to JSON
+      ansible.builtin.set_fact:
+        lldp_base_config_result: "{{ lldp_base_config_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display LLDP base configuration set result
+      ansible.builtin.debug:
+        var: lldp_base_config_result
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save LLDP base configuration set result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_lldp_base_config_set.yml"
+        content: |
+          {{ {'ip': lldp_base_config_result.ip, 'status': lldp_base_config_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if LLDP base configuration set failed
+      ansible.builtin.fail:
+        msg: >-
+          LLDP base configuration SET failed during
+          {{ lldp_base_config_result.stage | default('execution') }}:
+          {{ lldp_base_config_result.error | default('Unknown error') }}
+      when: lldp_base_config_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          LLDP base configuration applied on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_lldp_base_config_set.yml
+      when: lldp_base_config_result.status == "success"

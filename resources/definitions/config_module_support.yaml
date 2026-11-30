@@ -63,3 +63,9 @@ igmpproxyconfig:
   only:
     - family: switchv1alphabridge
       speed: 100g
+
+# DHCP Configuration (L3) for 100G switches: function, pools, IP-MAC bind,
+# leases (playbooks/dhcp_config - "show ip dhcpd ... json" CLI)
+dhcp100gconfig:
+  only:
+    - speed: 100g

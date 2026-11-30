@@ -1,0 +1,403 @@
+# ==========================================
+# ip_mac_address_bind_delete.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Delete DHCP IP MAC Address Binding
+# =============================================================================
+#
+# Description:
+# Deletes one or more IP MAC bindings selected in the IP-MAC Address Bind GUI.
+# The switch removes a binding by IP address from within its DHCP pool.
+#
+# GUI Fields:
+#   Name, IP Address, MAC Address
+#
+# Input:
+#   pool_name, ip_address - one binding, or
+#   bindings - list of {pool_name, ip_address} objects for multi-select
+#
+# Example:
+# ansible-playbook -i inventory/192.168.0.1.yml \
+#   playbooks/dhcp_config/ip_mac_address_bind/ip_mac_address_bind_delete.yml \
+#   -e "pool_name=hello ip_address=192.168.2.0"
+#
+# Output:
+#   output/<switch_ip>_ip_mac_address_bind_delete.yml
+# =============================================================================
+
+- name: Delete DHCP IP MAC address binding
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate DHCP IP MAC binding delete input
+      ansible.builtin.assert:
+        that:
+          - >-
+            (bindings | default([]) | length > 0) or
+            ((pool_name is defined and pool_name | string | trim | length > 0) and
+            (ip_address is defined and ip_address | string | trim | length > 0))
+        fail_msg: >-
+          Provide pool_name and ip_address, or bindings containing the selected
+          pool and IP address pairs.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for DHCP IP MAC address binding delete
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ip_mac_address_bind_delete_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import ipaddress
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          POOL_NAME = {{ pool_name | default('') | string | trim | to_json }}
+          IP_ADDRESS = {{ ip_address | default('') | string | trim | to_json }}
+          BINDINGS_INPUT = {{ bindings | default([]) | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b|'
+              r'\bexecute\s+Fail\(-?\d+\)'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          def normalize_bindings():
+              requested = BINDINGS_INPUT
+              if isinstance(requested, str):
+                  requested = json.loads(requested) if requested.strip() else []
+              elif isinstance(requested, dict):
+                  requested = [requested]
+              if not isinstance(requested, list):
+                  raise ValueError("bindings must be a list of pool_name/ip_address objects")
+              if POOL_NAME or IP_ADDRESS:
+                  requested = [{
+                      "pool_name": POOL_NAME,
+                      "ip_address": IP_ADDRESS
+                  }] + requested
+
+              result = []
+              for item in requested:
+                  if not isinstance(item, dict):
+                      raise ValueError("Each binding must contain pool_name and ip_address")
+                  name = str(item.get("pool_name", item.get("name", ""))).strip()
+                  raw_ip = str(item.get("ip_address", item.get("ip", ""))).strip()
+                  if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                      raise ValueError(
+                          "pool_name may contain only letters, numbers, underscores, periods, and hyphens"
+                      )
+                  try:
+                      address = str(ipaddress.IPv4Address(raw_ip))
+                  except ipaddress.AddressValueError as exc:
+                      raise ValueError(f"Invalid binding IP address: {raw_ip!r}") from exc
+                  pair = {"pool_name": name, "ip_address": address}
+                  if pair not in result:
+                      result.append(pair)
+              if not result:
+                  raise ValueError("Provide at least one DHCP binding to delete")
+              return result
+
+
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          def run_command(shell, command, stage, timeout=60):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          def parse_bindings(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start >= 0 and end >= start:
+                  try:
+                      entries = json.loads(clean[start:end + 1])
+                  except json.JSONDecodeError:
+                      # Recover complete records if command logs interrupt
+                      # separators in the JSON array.
+                      entries = []
+                      decoder = json.JSONDecoder()
+                      position = start + 1
+                      while position < end:
+                          object_start = clean.find("{", position)
+                          if object_start < 0 or object_start > end:
+                              break
+                          try:
+                              entry, object_end = decoder.raw_decode(
+                                  clean, object_start
+                              )
+                          except json.JSONDecodeError:
+                              position = object_start + 1
+                              continue
+                          if isinstance(entry, dict) and "pname" in entry:
+                              entries.append(entry)
+                              position = object_end
+                          else:
+                              position = object_start + 1
+              else:
+                  object_start = re.search(r'(?m)^[ \t]*\{', clean)
+                  if object_start is None:
+                      raise ValueError("DHCP IP MAC binding JSON was not found")
+                  try:
+                      entry, _ = json.JSONDecoder().raw_decode(
+                          clean, object_start.start()
+                      )
+                  except json.JSONDecodeError as exc:
+                      raise ValueError(
+                          "Unable to parse DHCP IP MAC binding JSON"
+                      ) from exc
+                  entries = [entry] if isinstance(entry, dict) else entry
+              if not isinstance(entries, list):
+                  raise ValueError("DHCP binding command did not return a JSON array")
+              return entries
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+          try:
+              requested = normalize_bindings()
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Login lands in privileged mode (#) on these switches; "enable"
+              # there asks for a password and hangs, so only send it from ">".
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "check existing DHCP IP MAC bindings"
+              existing = parse_bindings(run_command(
+                  shell,
+                  "show ip dhcpd ip-bind json",
+                  stage,
+                  timeout=90
+              ))
+              missing = [
+                  item for item in requested
+                  if not any(
+                      str(entry.get("pname", "")).strip() == item["pool_name"]
+                      and str(entry.get("ip", "")).strip() == item["ip_address"]
+                      for entry in existing
+                  )
+              ]
+              if missing:
+                  details = ", ".join(
+                      f"{item['pool_name']}:{item['ip_address']}" for item in missing
+                  )
+                  raise ValueError("DHCP IP MAC binding(s) not found: " + details)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+              for item in requested:
+                  stage = f"select DHCP pool {item['pool_name']}"
+                  run_command(
+                      shell,
+                      f"ip dhcpd pool {item['pool_name']}",
+                      stage,
+                      timeout=20
+                  )
+                  stage = f"delete IP MAC binding {item['ip_address']}"
+                  run_command(
+                      shell,
+                      f"no ip-bind {item['ip_address']}",
+                      stage,
+                      timeout=20
+                  )
+                  stage = "exit DHCP pool configuration"
+                  run_command(shell, "exit", stage, timeout=10)
+
+              stage = "exit configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+              stage = "verify deleted DHCP IP MAC bindings"
+              remaining = parse_bindings(run_command(
+                  shell,
+                  "show ip dhcpd ip-bind json",
+                  stage,
+                  timeout=90
+              ))
+              still_present = [
+                  item for item in requested
+                  if any(
+                      str(entry.get("pname", "")).strip() == item["pool_name"]
+                      and str(entry.get("ip", "")).strip() == item["ip_address"]
+                      for entry in remaining
+                  )
+              ]
+              if still_present:
+                  details = ", ".join(
+                      f"{item['pool_name']}:{item['ip_address']}"
+                      for item in still_present
+                  )
+                  raise RuntimeError("DHCP IP MAC binding(s) remain: " + details)
+
+              print(json.dumps({"ip": HOST, "status": "success"}, indent=4))
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute DHCP IP MAC address binding delete script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ip_mac_address_bind_delete_exec_{{ ansible_host }}.py"
+      register: ip_mac_address_bind_delete_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert DHCP IP MAC address binding delete result to JSON
+      ansible.builtin.set_fact:
+        ip_mac_address_bind_delete_result: "{{ ip_mac_address_bind_delete_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display DHCP IP MAC address binding delete result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': ip_mac_address_bind_delete_result.ip, 'status': ip_mac_address_bind_delete_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save DHCP IP MAC address binding delete result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ip_mac_address_bind_delete.yml"
+        content: |
+          {{ {'ip': ip_mac_address_bind_delete_result.ip, 'status': ip_mac_address_bind_delete_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if DHCP IP MAC address binding delete failed
+      ansible.builtin.fail:
+        msg: >-
+          DHCP IP MAC address binding DELETE failed during
+          {{ ip_mac_address_bind_delete_result.stage | default('execution') }}:
+          {{ ip_mac_address_bind_delete_result.error | default('Unknown error') }}
+      when: ip_mac_address_bind_delete_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          DHCP IP MAC address binding deleted on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_ip_mac_address_bind_delete.yml
+      when: ip_mac_address_bind_delete_result.status == "success"
