@@ -7853,6 +7853,7 @@ public function getvlan($hostname)
         'base'       => 'lldp_base_config/lldp_base_config_get',
         'base_set'   => 'lldp_base_config/lldp_base_config_set',
         'ports'      => 'lldp_config/lldp_port_config/lldp_port_config_get',
+        'port_edit'  => 'lldp_config/lldp_port_config/lldp_port_config_edit',
         'neighbours' => 'lldp_neighbour_info/lldp_neighbour_info_get',
         'statistics' => 'lldp_statistics/lldp_statistics_get',
     ];
@@ -7981,6 +7982,48 @@ public function getvlan($hostname)
         return $this->success([
             'message' => $readError ? 'LLDP base config saved, but re-reading the switch failed - press Refresh' : 'LLDP base config saved',
             'data'    => $readError ? null : $this->formatLldp100g('base', $fresh),
+        ]);
+    }
+
+    /** POST lldp/100g/ports/set/{hostname}: interface, rx (Allow|Disallow), tx (Allow|Disallow). */
+    public function setlldp100gport(Request $request, $hostname)
+    {
+        if ($unsupported = $this->lldp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $vars = $request->validate([
+            'interface' => ['required', 'string', 'regex:/^[a-z]{2}\d+\/\d+\/\d+$/'],
+            'rx'        => 'required|in:Allow,Disallow',
+            'tx'        => 'required|in:Allow,Disallow',
+        ]);
+
+        // When the port list has been read before, only accept a port the switch reported.
+        $file  = $this->lldp100gFile($hostname, 'ports');
+        $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+        if (is_array($saved) && is_array($saved['ports'] ?? null)) {
+            $known = array_column($this->formatLldp100g('ports', $saved), 'interface');
+            if ($known && !in_array($vars['interface'], $known, true)) {
+                return $this->error("Interface {$vars['interface']} is not an LLDP port on this switch", null);
+            }
+        }
+
+        [$error] = $this->lldp100gRun($hostname, 'port_edit', [
+            'interface'       => $vars['interface'],
+            'rx_lldp_package' => $vars['rx'],
+            'tx_lldp_package' => $vars['tx'],
+        ]);
+        if ($error) {
+            return $error;
+        }
+
+        [$readError, $fresh] = $this->lldp100gRun($hostname, 'ports');
+
+        return $this->success([
+            'message' => $readError
+                ? "LLDP settings for {$vars['interface']} saved, but re-reading the switch failed - press Refresh"
+                : "LLDP settings for {$vars['interface']} saved",
+            'data'    => $readError ? null : $this->formatLldp100g('ports', $fresh),
         ]);
     }
 

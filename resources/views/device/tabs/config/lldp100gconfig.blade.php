@@ -151,6 +151,12 @@
     .l1g-disallow {
         color: #f56c6c;
     }
+
+    .l1g-link {
+        color: #409eff;
+        cursor: pointer;
+        white-space: nowrap;
+    }
 </style>
 
 @include('device.tabs.datatablepath.offline-datatable')
@@ -217,6 +223,7 @@
                             <th>Interface</th>
                             <th>Rx LLDP Package</th>
                             <th>Tx LLDP Package</th>
+                            <th>Operation</th>
                         </tr>
                     </thead>
                 </table>
@@ -272,6 +279,49 @@
                         </tr>
                     </thead>
                 </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- LLDP port edit modal -->
+<div id="l1gPortModal" class="modal fade" tabindex="-1" role="dialog">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">Edit LLDP Port Config</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" onsubmit="return false;">
+                    <div class="form-group">
+                        <label class="col-sm-4 control-label">Interface</label>
+                        <div class="col-sm-5"><input type="text" id="l1g_port_interface" class="form-control" readonly></div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-4 control-label">Rx LLDP Package*</label>
+                        <div class="col-sm-5">
+                            <select id="l1g_port_rx" class="form-control">
+                                <option value="Allow">Allow</option>
+                                <option value="Disallow">Disallow</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-4 control-label">Tx LLDP Package*</label>
+                        <div class="col-sm-5">
+                            <select id="l1g_port_tx" class="form-control">
+                                <option value="Allow">Allow</option>
+                                <option value="Disallow">Disallow</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="l1g_port_error" class="text-danger" style="display:none;"></div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-default" data-dismiss="modal">Close</button>
+                <button id="l1g_port_save" class="btn l1g-btn l1g-submit"><span class="spinner-border" style="display:none;"></span> Submit</button>
             </div>
         </div>
     </div>
@@ -336,7 +386,12 @@
             columns: [
                 { data: "interface", render: d => l1gEsc(d) },
                 { data: "rx", render: l1gPkg },
-                { data: "tx", render: l1gPkg }
+                { data: "tx", render: l1gPkg },
+                {
+                    data: null,
+                    orderable: false,
+                    render: (r, t, full, meta) => `<a class="l1g-link l1g-port-edit" data-row="${meta.row}"><i class="fa fa-pencil-square-o"></i> Edit</a>`
+                }
             ],
             order: [[0, "asc"]],
             lengthMenu: [10, 25, 50, 100],
@@ -443,6 +498,59 @@
             error: function (xhr) {
                 $(btn).prop('disabled', false).find('.spinner-border').hide();
                 l1gError('base', l1gErrorMessage(xhr, 'Request failed'));
+            }
+        });
+    });
+
+    /* ---------------- port config edit ---------------- */
+
+    function l1gPortError(message) {
+        const box = document.getElementById('l1g_port_error');
+        box.textContent = message || '';
+        box.style.display = message ? 'block' : 'none';
+    }
+
+    const l1gAllow = v => /^(allow|enable)/i.test(v || '') ? 'Allow' : 'Disallow';
+
+    // Bootgrid stops row clicks at <tbody>, so delegate from there, not the <table>.
+    $('#l1gPortTable tbody').on('click', '.l1g-port-edit', function () {
+        const row = l1gTables.ports.row($(this).data('row')).data();
+        if (!row) return;
+        document.getElementById('l1g_port_interface').value = row.interface;
+        document.getElementById('l1g_port_rx').value = l1gAllow(row.rx);
+        document.getElementById('l1g_port_tx').value = l1gAllow(row.tx);
+        l1gPortError('');
+        $('#l1gPortModal').modal('show');
+    });
+
+    $('#l1g_port_save').on('click', function () {
+        const btn = this;
+        const payload = {
+            interface: document.getElementById('l1g_port_interface').value,
+            rx: document.getElementById('l1g_port_rx').value,
+            tx: document.getElementById('l1g_port_tx').value
+        };
+        l1gPortError('');
+        $(btn).prop('disabled', true).find('.spinner-border').show();
+
+        $.ajax({
+            url: L1G_API + "ports/set/" + L1G_DEVICE_IP,
+            method: "POST",
+            headers: L1G_HEADERS,
+            contentType: "application/json",
+            data: JSON.stringify(payload),
+            success: function (res) {
+                $(btn).prop('disabled', false).find('.spinner-border').hide();
+                $('#l1gPortModal').modal('hide');
+                if (res.data) {
+                    l1gRender('ports', res.data);
+                    l1gStatus('ports', 'live at ' + new Date().toLocaleTimeString());
+                }
+                alert(res.message || 'Saved');
+            },
+            error: function (xhr) {
+                $(btn).prop('disabled', false).find('.spinner-border').hide();
+                l1gPortError(l1gErrorMessage(xhr, 'Request failed'));
             }
         });
     });

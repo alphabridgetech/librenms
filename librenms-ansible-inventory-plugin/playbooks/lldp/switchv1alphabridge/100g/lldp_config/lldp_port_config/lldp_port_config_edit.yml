@@ -1,0 +1,391 @@
+# ==========================================
+# lldp_port_config_edit.yml
+# Created on Nov 30, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Edit LLDP Port Configuration
+# =============================================================================
+#
+# Description:
+# Updates the Rx LLDP Package and Tx LLDP Package settings for one interface.
+# GUI values Allow and Disallow map to the LLDP receive and transmit commands.
+#
+# Input:
+#   interface         - switch interface, for example tg0/0/3
+#   rx_lldp_package   - Allow or Disallow
+#   tx_lldp_package   - Allow or Disallow
+#
+# Example:
+# ansible-playbook -i hosts/192.168.0.1.yml \
+#   playbooks/lldp/switchv1alphabridge/100g/lldp_config/lldp_port_config/lldp_port_config_edit.yml \
+#   -e "interface=tg0/0/3 rx_lldp_package=Allow tx_lldp_package=Disallow"
+#
+# Output:
+#   output/<switch_ip>_lldp_port_config_edit.yml
+# =============================================================================
+
+- name: Edit LLDP port configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate LLDP port edit input
+      ansible.builtin.assert:
+        that:
+          - interface is defined and interface | string | trim | length > 0
+          - rx_lldp_package is defined and rx_lldp_package | string | trim | length > 0
+          - tx_lldp_package is defined and tx_lldp_package | string | trim | length > 0
+          - rx_lldp_package | string | trim | lower in ['allow', 'disallow', 'enable', 'enabled', 'disable', 'disabled']
+          - tx_lldp_package | string | trim | lower in ['allow', 'disallow', 'enable', 'enabled', 'disable', 'disabled']
+        fail_msg: >-
+          Provide interface, rx_lldp_package, and tx_lldp_package.
+          Rx and Tx values must be Allow or Disallow.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for LLDP port configuration edit
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/lldp_port_config_edit_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          INTERFACE = {{ interface | string | trim | to_json }}
+          RX_LLDP = {{ rx_lldp_package | string | trim | to_json }}
+          TX_LLDP = {{ tx_lldp_package | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|bad parameter|'
+              r'too many parameters)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Convert the GUI Allow/Disallow toggle to the requested CLI form.
+          # --------------------------------------------------------------
+          def lldp_command(value, command):
+              state = value.strip().lower()
+              if state in ("allow", "enable", "enabled"):
+                  return command
+              if state in ("disallow", "disable", "disabled"):
+                  return f"no {command}"
+              raise ValueError(
+                  f"Unexpected LLDP state {value!r}; use Allow or Disallow"
+              )
+
+
+          # --------------------------------------------------------------
+          # Read output through pagination until the switch prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=120):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run one CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = ANSI_RE.sub(
+                  "", read_until_prompt(shell, stage, timeout)
+              ).replace("\r", "")
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse switch port JSON and find the interface being edited.
+          # --------------------------------------------------------------
+          def parse_port_config(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start < 0 or end < start:
+                  raise ValueError("LLDP port JSON array not found")
+
+              try:
+                  entries = json.loads(clean[start:end + 1])
+              except json.JSONDecodeError:
+                  # Recover complete port records if paginated output has
+                  # unrelated console log lines between JSON fragments.
+                  decoder = json.JSONDecoder()
+                  entries = []
+                  position = start + 1
+                  while position < end:
+                      object_start = clean.find("{", position)
+                      if object_start < 0 or object_start > end:
+                          break
+                      try:
+                          entry, object_end = decoder.raw_decode(
+                              clean, object_start
+                          )
+                      except json.JSONDecodeError:
+                          position = object_start + 1
+                          continue
+                      if isinstance(entry, dict) and "port" in entry:
+                          entries.append(entry)
+                          position = object_end
+                      else:
+                          position = object_start + 1
+
+              if not isinstance(entries, list):
+                  raise ValueError("LLDP port command did not return an array")
+
+              for entry in entries:
+                  if isinstance(entry, dict) and str(
+                      entry.get("port", "")
+                  ).strip() == INTERFACE:
+                      if "rxLLDP" not in entry or "txLLDP" not in entry:
+                          raise ValueError(
+                              f"LLDP settings missing for interface {INTERFACE}"
+                          )
+                      return entry
+
+              raise ValueError(
+                  f"Interface {INTERFACE} not found in LLDP port output"
+              )
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+
+          try:
+              if not re.fullmatch(r"[A-Za-z0-9_.:/-]+", INTERFACE):
+                  raise ValueError(f"Invalid interface name: {INTERFACE!r}")
+
+              rx_command = lldp_command(RX_LLDP, "lldp receive")
+              tx_command = lldp_command(TX_LLDP, "lldp transmit")
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              stage = f"select interface {INTERFACE}"
+              run_command(shell, f"interface {INTERFACE}", stage, timeout=15)
+
+              for command in (rx_command, tx_command):
+                  stage = f"apply {command} on {INTERFACE}"
+                  run_command(shell, command, stage, timeout=15)
+
+              # Leave config mode by prompt, not by a fixed exit count: an
+              # extra "exit" drops to ">" where "write" is an unknown command.
+              stage = "exit configuration mode"
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=45)
+
+              stage = "verify LLDP port configuration"
+              output = run_command(
+                  shell, "show lldp-json info port", stage, timeout=120
+              )
+              entry = parse_port_config(output)
+
+              expected_rx = (
+                  "enable" if rx_command == "lldp receive" else "disable"
+              )
+              expected_tx = (
+                  "enable" if tx_command == "lldp transmit" else "disable"
+              )
+              actual_rx = str(entry["rxLLDP"]).strip().lower()
+              actual_tx = str(entry["txLLDP"]).strip().lower()
+              if actual_rx != expected_rx:
+                  raise RuntimeError(
+                      f"Rx LLDP verification failed for {INTERFACE}: "
+                      f"expected {expected_rx}, got {actual_rx}"
+                  )
+              if actual_tx != expected_tx:
+                  raise RuntimeError(
+                      f"Tx LLDP verification failed for {INTERFACE}: "
+                      f"expected {expected_tx}, got {actual_tx}"
+                  )
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute LLDP port configuration edit script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/lldp_port_config_edit_exec_{{ ansible_host }}.py"
+      register: lldp_port_config_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert LLDP port configuration edit result to JSON
+      ansible.builtin.set_fact:
+        lldp_port_config_result: "{{ lldp_port_config_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display LLDP port configuration edit result
+      ansible.builtin.debug:
+        msg: "ip: {{ lldp_port_config_result.ip }}\nstatus: {{ lldp_port_config_result.status }}\n"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save LLDP port configuration edit result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_lldp_port_config_edit.yml"
+        content: |
+          {{ {'ip': lldp_port_config_result.ip, 'status': lldp_port_config_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if LLDP port configuration edit failed
+      ansible.builtin.fail:
+        msg: >-
+          LLDP port configuration EDIT failed during
+          {{ lldp_port_config_result.stage | default('execution') }}:
+          {{ lldp_port_config_result.error | default('Unknown error') }}
+      when: lldp_port_config_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          LLDP port configuration updated on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_lldp_port_config_edit.yml
+      when: lldp_port_config_result.status == "success"
