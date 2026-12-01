@@ -69,3 +69,43 @@ igmpproxyconfig:
 dhcp100gconfig:
   only:
     - speed: 100g
+
+# L2 Configuration on 100G switches: only VLAN, STP, IGMP Snooping, ARP,
+# LLDP, Port Channel and DHCP Snooping (the vendor 100G GUI's L2 menu).
+mtuconfig:
+  hide:
+    - speed: 100g
+backuplinkconfig:
+  hide:
+    - speed: 100g
+pdpconfig:
+  hide:
+    - speed: 100g
+mqttconfig:
+  hide:
+    - speed: 100g
+gvrpconfig:
+  hide:
+    - speed: 100g
+privatevlanconfig:
+  hide:
+    - speed: 100g
+ddm:
+  hide:
+    - speed: 100g
+mldsnoopingconfig:
+  hide:
+    - speed: 100g
+ringprotection:
+  hide:
+    - speed: 100g
+multipleringprotection:
+  hide:
+    - speed: 100g
+
+# OSPF (L3): instances, interfaces, neighbours - playbooks exist only for
+# V1 100G switches (ospf/switchv1alphabridge/100g)
+ospf100gconfig:
+  only:
+    - family: switchv1alphabridge
+      speed: 100g

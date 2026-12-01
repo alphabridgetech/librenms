@@ -247,6 +247,8 @@ Route::prefix('v0')->group(function () {
         Route::post('l3/igmpproxy/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setigmpproxy'])->name('l3.igmpproxy.set');
         Route::get('l3/dhcp100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcp100g'])->name('l3.dhcp100g.show');
         Route::post('l3/dhcp100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcp100g'])->name('l3.dhcp100g.set');
+        Route::get('l3/ospf100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getospf100g'])->name('l3.ospf100g.show');
+        Route::post('l3/ospf100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setospf100g'])->name('l3.ospf100g.set');
         Route::post('l3/ipv6route/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeleteipv6route'])->name('l3.ipv6route.batchdelete');
         Route::post('l3/staticroute/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletestaticroute'])->name('l3.staticroute.batchdelete');
         Route::post('l3/vlanip/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletevlaninterfaceip'])->name('l3.vlanip.batchdelete');

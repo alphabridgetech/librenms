@@ -1,0 +1,714 @@
+# ==========================================
+# ospf_router_instances_set.yml
+# Created on Nov 27, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Set OSPF Router Instances
+# =============================================================================
+#
+# Description:
+# Creates or updates an OSPF router instance using the OSPF Instances New GUI
+# fields, configures optional router-id, VPN/VRF, route redistribution,
+# interface area bindings, and area type/authentication settings.
+#
+# GUI Fields:
+#   Instance ID                   - required OSPF instance ID (1-65535)
+#   Router ID                     - optional IPv4 router ID
+#   VPN                           - optional VRF name (default: default)
+#   Network Configure             - optional interface/area bindings:
+#     Interface, Area ID, Area Type, Area auth Type
+#   Redistribute Connected routing - optional boolean (default: false)
+#   Redistribute Static routing    - optional boolean (default: false)
+#   Redistribute RIP routing       - optional boolean (default: false)
+#   Redistribute BGP routing       - optional boolean (default: false)
+#
+# Input:
+#   instance_id                   - required integer 1-65535
+#   router_id                     - optional IPv4 address
+#   vpn                           - optional VRF name (default: default)
+#   interface, area_id            - single Network Configure entry
+#   area_type                     - Default, Stub, Totally Stub, NSSA, Totally NSSA
+#   area_auth_type                - No Auth, Simple, MD5 / message-digest
+#   network_configure             - list of {interface, area_id, area_type, area_auth_type}
+#                                   for multiple interfaces
+#   redistribute_connected        - true/false or Enable/Disable
+#   redistribute_static           - true/false or Enable/Disable
+#   redistribute_rip              - true/false or Enable/Disable
+#   redistribute_bgp              - true/false or Enable/Disable
+#
+# Example:
+# ansible-playbook -i hosts/192.168.0.1.yml \
+#   playbooks/ospf/switchv1alphabridge/100g/instances/ospf_router_instances_set.yml \
+#   -e "instance_id=12 router_id=1.1.1.1 interface=vlan100 area_id=0 area_auth_type=simple redistribute_connected=true redistribute_static=true redistribute_rip=true"
+#
+# Multi-interface example:
+# ansible-playbook -i hosts/192.168.0.1.yml \
+#   playbooks/ospf/switchv1alphabridge/100g/instances/ospf_router_instances_set.yml \
+#   -e '{"instance_id": 12, "router_id": "1.1.1.1", "network_configure": [{"interface": "vlan100", "area_id": "0", "area_type": "Default", "area_auth_type": "simple"}], "redistribute_connected": true, "redistribute_static": true, "redistribute_rip": true}'
+#
+# Output:
+#   output/<switch_ip>_ospf_router_instances_set.yml
+# =============================================================================
+
+- name: Set OSPF router instances
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate OSPF router instance input
+      ansible.builtin.assert:
+        that:
+          - instance_id is defined and instance_id | string | trim | length > 0
+          - instance_id | string | trim is match('^[0-9]+$')
+          - >-
+            (interface | default(interface_name | default('')) | string | trim | length == 0) or
+            (area_id is defined and area_id | string | trim | length > 0)
+        fail_msg: >-
+          Provide a valid numeric instance_id (1-65535). When specifying
+          interface, also provide area_id.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for OSPF router instances set
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ospf_router_instances_set_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import ipaddress
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          INSTANCE_ID = {{ instance_id | string | trim | to_json }}
+          ROUTER_ID = {{ router_id | default('') | string | trim | to_json }}
+          VPN = {{ vpn | default('default') | string | trim | to_json }}
+          INTERFACE_INPUT = {{ interface | default(interface_name | default('')) | string | trim | to_json }}
+          AREA_ID_INPUT = {{ area_id | default('') | string | trim | to_json }}
+          AREA_TYPE_INPUT = {{ area_type | default('Default') | string | trim | to_json }}
+          AREA_AUTH_TYPE_INPUT = {{ area_auth_type | default('No Auth') | string | trim | to_json }}
+          NETWORK_CONFIGURE_INPUT = json.loads({{ (network_configure | default([]) | to_json) | to_json }})
+          REDISTRIBUTE_CONNECTED = {{ redistribute_connected | default(false) | string | trim | to_json }}
+          REDISTRIBUTE_STATIC = {{ redistribute_static | default(false) | string | trim | to_json }}
+          REDISTRIBUTE_RIP = {{ redistribute_rip | default(false) | string | trim | to_json }}
+          REDISTRIBUTE_BGP = {{ redistribute_bgp | default(false) | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|bad parameter|'
+              r'too many parameters)\b|'
+              r'\bexecute\s+Fail\(-?\d+\)'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+          AREA_TYPE_MAP = {
+              "": None,
+              "default": None,
+              "normal": None,
+              "stub": "stub",
+              "stubno-summary": "stub no-summary",
+              "totallystub": "stub no-summary",
+              "nssa": "nssa",
+              "nssano-summary": "nssa no-summary",
+              "totallynssa": "nssa no-summary"
+          }
+
+          AREA_AUTH_MAP = {
+              "": None,
+              "noauth": None,
+              "none": None,
+              "simple": "simple",
+              "md5": "message-digest",
+              "messagedigest": "message-digest"
+          }
+
+
+          # --------------------------------------------------------------
+          # Parse boolean toggle inputs from GUI/Ansible variables.
+          # --------------------------------------------------------------
+          def parse_toggle(value, label):
+              if isinstance(value, bool):
+                  return value
+              if isinstance(value, (int, float)) and value in (0, 1):
+                  return bool(value)
+              text = str(value).strip().lower()
+              if text in ("true", "yes", "on", "enable", "enabled", "1"):
+                  return True
+              if text in ("false", "no", "off", "disable", "disabled", "0", ""):
+                  return False
+              raise ValueError(
+                  f"{label} must be a boolean or Enable/Disable value"
+              )
+
+
+          # --------------------------------------------------------------
+          # Validate an OSPF Area ID (integer 0-4294967295 or IPv4).
+          # --------------------------------------------------------------
+          def parse_area_id(value):
+              text = str(value).strip()
+              if not text:
+                  raise ValueError("area_id is required for each Network Configure row")
+              if re.fullmatch(r"\d+", text):
+                  area_num = int(text)
+                  if not 0 <= area_num <= 4294967295:
+                      raise ValueError(
+                          "area_id integer must be between 0 and 4294967295"
+                      )
+                  return str(area_num)
+              try:
+                  return str(ipaddress.IPv4Address(text))
+              except ipaddress.AddressValueError as exc:
+                  raise ValueError(
+                      "area_id must be an integer (0-4294967295) or IPv4 address"
+                  ) from exc
+
+
+          def area_to_int(area_text):
+              text = str(area_text).strip()
+              if re.fullmatch(r"\d+", text):
+                  return int(text)
+              return int(ipaddress.IPv4Address(text))
+
+
+          def normalize_choice(value, mapping, label):
+              key = re.sub(r"[^a-z0-9-]", "", str(value or "").strip().lower())
+              if key not in mapping:
+                  raise ValueError(f"Unsupported {label}: {value!r}")
+              return mapping[key]
+
+
+          # --------------------------------------------------------------
+          # Parse Network Configure rows from list or single-row inputs.
+          # --------------------------------------------------------------
+          def parse_network_configure():
+              requested = NETWORK_CONFIGURE_INPUT
+              if isinstance(requested, str):
+                  requested = json.loads(requested) if requested.strip() else []
+              if isinstance(requested, dict):
+                  requested = [requested]
+              if not requested and INTERFACE_INPUT:
+                  requested = [{
+                      "interface": INTERFACE_INPUT,
+                      "area_id": AREA_ID_INPUT,
+                      "area_type": AREA_TYPE_INPUT,
+                      "area_auth_type": AREA_AUTH_TYPE_INPUT
+                  }]
+              if not isinstance(requested, list):
+                  raise ValueError("network_configure must be a list of objects")
+
+              rows = []
+              seen_interfaces = set()
+              area_settings = {}
+
+              for item in requested:
+                  if not isinstance(item, dict):
+                      raise ValueError(
+                          "Each network_configure entry must be an object"
+                      )
+                  iface = str(
+                      item.get("interface", item.get("interface_name", ""))
+                  ).strip()
+                  if not iface or not re.fullmatch(r"[A-Za-z0-9_.:/-]+", iface):
+                      raise ValueError(
+                          f"Invalid interface name in network_configure: {iface!r}"
+                      )
+                  if iface in seen_interfaces:
+                      raise ValueError(
+                          f"Duplicate interface in network_configure: {iface!r}"
+                      )
+                  seen_interfaces.add(iface)
+
+                  area_id = parse_area_id(
+                      item.get("area_id", item.get("area", ""))
+                  )
+                  area_type = normalize_choice(
+                      item.get("area_type", "Default"),
+                      AREA_TYPE_MAP,
+                      "area_type"
+                  )
+                  area_auth = normalize_choice(
+                      item.get("area_auth_type", item.get("auth_type", "No Auth")),
+                      AREA_AUTH_MAP,
+                      "area_auth_type"
+                  )
+
+                  area_cfg = area_settings.setdefault(area_id, {
+                      "area_type": None,
+                      "area_auth_type": None
+                  })
+                  if area_type is not None:
+                      if (
+                          area_cfg["area_type"] is not None
+                          and area_cfg["area_type"] != area_type
+                      ):
+                          raise ValueError(
+                              f"Conflicting area_type values for area {area_id}"
+                          )
+                      area_cfg["area_type"] = area_type
+                  if area_auth is not None:
+                      if (
+                          area_cfg["area_auth_type"] is not None
+                          and area_cfg["area_auth_type"] != area_auth
+                      ):
+                          raise ValueError(
+                              f"Conflicting area_auth_type values for area {area_id}"
+                          )
+                      area_cfg["area_auth_type"] = area_auth
+
+                  rows.append({
+                      "interface": iface,
+                      "area_id": area_id,
+                      "area_type": area_type,
+                      "area_auth_type": area_auth
+                  })
+
+              return rows, area_settings
+
+
+          # --------------------------------------------------------------
+          # Validate GUI fields and build the OSPF configuration commands.
+          # --------------------------------------------------------------
+          def build_ospf_plan():
+              if not re.fullmatch(r"\d+", INSTANCE_ID):
+                  raise ValueError("instance_id must be an integer from 1 to 65535")
+              instance_num = int(INSTANCE_ID)
+              if not 1 <= instance_num <= 65535:
+                  raise ValueError("instance_id must be between 1 and 65535")
+              instance_id = str(instance_num)
+
+              router_id = ""
+              if ROUTER_ID and ROUTER_ID.lower() != "default":
+                  try:
+                      addr = ipaddress.IPv4Address(ROUTER_ID)
+                  except ipaddress.AddressValueError as exc:
+                      raise ValueError("router_id must be a valid IPv4 address") from exc
+                  if int(addr) == 0:
+                      raise ValueError("router_id must not be 0.0.0.0")
+                  router_id = str(addr)
+
+              vpn = VPN.strip() or "default"
+              if vpn.lower() == "default":
+                  vpn = "default"
+                  router_cmd = f"router ospf {instance_id}"
+              else:
+                  if not re.fullmatch(r"[A-Za-z0-9_.-]+", vpn):
+                      raise ValueError(
+                          "vpn may contain only letters, numbers, underscores, periods, and hyphens"
+                      )
+                  router_cmd = f"router ospf {instance_id} vrf {vpn}"
+
+              network_rows, area_settings = parse_network_configure()
+
+              redistribute = []
+              for flag, label, protocol in (
+                  (REDISTRIBUTE_CONNECTED, "redistribute_connected", "connected"),
+                  (REDISTRIBUTE_STATIC, "redistribute_static", "static"),
+                  (REDISTRIBUTE_RIP, "redistribute_rip", "rip"),
+                  (REDISTRIBUTE_BGP, "redistribute_bgp", "bgp")
+              ):
+                  if parse_toggle(flag, label):
+                      redistribute.append(protocol)
+
+              router_commands = [router_cmd]
+              if router_id:
+                  router_commands.append(f"router-id {router_id}")
+              for protocol in redistribute:
+                  router_commands.append(f"redistribute {protocol}")
+              router_commands.append("exit")
+
+              interface_commands = []
+              for row in network_rows:
+                  interface_commands.extend([
+                      f"interface {row['interface']}",
+                      f"ip ospf {instance_id} area {row['area_id']}",
+                      "exit"
+                  ])
+
+              area_commands = []
+              has_area_config = any(
+                  cfg["area_type"] or cfg["area_auth_type"]
+                  for cfg in area_settings.values()
+              )
+              if has_area_config:
+                  area_commands.append(router_cmd)
+                  for area_id, cfg in area_settings.items():
+                      if cfg["area_type"]:
+                          area_commands.append(
+                              f"area {area_id} {cfg['area_type']}"
+                          )
+                      if cfg["area_auth_type"]:
+                          area_commands.append(
+                              f"area {area_id} authentication {cfg['area_auth_type']}"
+                          )
+                  area_commands.append("exit")
+
+              return {
+                  "instance_id": instance_id,
+                  "router_id": router_id,
+                  "vpn": vpn,
+                  "network_rows": network_rows,
+                  "has_area_config": has_area_config,
+                  "commands": router_commands + interface_commands + area_commands
+              }
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through pagination until the prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=60):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse JSON output from OSPF show commands.
+          # --------------------------------------------------------------
+          def parse_json_payload(output, label):
+              clean = ANSI_RE.sub("", output).replace("\r", "")
+              clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', "", clean)
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+
+              object_start = re.search(r'(?m)^[ \t]*[\{\[]', clean)
+              if object_start is None:
+                  raise ValueError(f"{label} JSON payload was not found")
+
+              try:
+                  result, _ = json.JSONDecoder().raw_decode(
+                      clean, object_start.start()
+                  )
+              except json.JSONDecodeError as exc:
+                  result = {}
+                  decoder = json.JSONDecoder()
+                  record_pattern = re.compile(r'"([^"\\]+)"\s*:\s*(\{)')
+                  for match in record_pattern.finditer(clean, object_start.start()):
+                      name = match.group(1)
+                      try:
+                          record, _ = decoder.raw_decode(clean, match.start(2))
+                      except json.JSONDecodeError:
+                          continue
+                      if isinstance(record, dict):
+                          result[name] = record
+                  if not result:
+                      raise ValueError(
+                          f"Unable to parse {label} JSON after pager/log cleanup "
+                          f"(JSON error at line {exc.lineno}, column {exc.colno})"
+                      ) from exc
+              return result
+
+
+          def get_value(details, aliases, default=""):
+              if not isinstance(details, dict):
+                  return default
+              normalized = {
+                  re.sub(r"[^a-z0-9]", "", str(key).lower()): value
+                  for key, value in details.items()
+              }
+              for alias in aliases:
+                  key = re.sub(r"[^a-z0-9]", "", alias.lower())
+                  if key in normalized and normalized[key] is not None:
+                      return normalized[key]
+              return default
+
+
+          # --------------------------------------------------------------
+          # Verify created instance, interfaces, and areas after write.
+          # --------------------------------------------------------------
+          def verify_ospf_instance(shell, plan):
+              instance_output = run_command(
+                  shell,
+                  "show ip ospf configuration instance json",
+                  "verify OSPF instance configuration",
+                  timeout=90
+              )
+              instance_data = parse_json_payload(
+                  instance_output, "OSPF instance configuration"
+              )
+              if not isinstance(instance_data, dict):
+                  raise ValueError(
+                      "OSPF instance configuration command did not return a JSON object"
+                  )
+              entry = instance_data.get(plan["instance_id"])
+              if not isinstance(entry, dict):
+                  raise RuntimeError(
+                      f"OSPF instance {plan['instance_id']} was not returned after configuration"
+                  )
+
+              if plan["router_id"]:
+                  actual_rid = str(get_value(
+                      entry, ("router-id", "routerId", "router_id", "routerID")
+                  )).strip()
+                  if actual_rid != plan["router_id"]:
+                      raise RuntimeError(
+                          f"OSPF instance {plan['instance_id']} router-id verification failed: "
+                          f"expected {plan['router_id']}, got {actual_rid}"
+                      )
+
+              if plan["vpn"] != "default":
+                  actual_vpn = str(get_value(
+                      entry, ("vrfname", "if-vrfname", "vpn", "vrf")
+                  )).strip()
+                  if actual_vpn and actual_vpn != plan["vpn"]:
+                      raise RuntimeError(
+                          f"OSPF instance {plan['instance_id']} VPN verification failed: "
+                          f"expected {plan['vpn']}, got {actual_vpn}"
+                      )
+
+              if plan["network_rows"]:
+                  interface_output = run_command(
+                      shell,
+                      "show ip ospf configuration interface json",
+                      "verify OSPF interface configuration",
+                      timeout=90
+                  )
+                  interface_data = parse_json_payload(
+                      interface_output, "OSPF interface configuration"
+                  )
+                  if not isinstance(interface_data, dict):
+                      raise ValueError(
+                          "OSPF interface configuration command did not return a JSON object"
+                      )
+                  for row in plan["network_rows"]:
+                      iface_entry = interface_data.get(row["interface"])
+                      if not isinstance(iface_entry, dict):
+                          raise RuntimeError(
+                              f"OSPF interface {row['interface']} was not returned after configuration"
+                          )
+                      actual_inst = str(get_value(
+                          iface_entry, ("ospfInstance", "instanceId", "instance-id")
+                      )).strip()
+                      if actual_inst != plan["instance_id"]:
+                          raise RuntimeError(
+                              f"OSPF interface {row['interface']} instance verification failed: "
+                              f"expected {plan['instance_id']}, got {actual_inst}"
+                          )
+                      actual_area = str(get_value(
+                          iface_entry, ("area", "areas", "areaId")
+                      )).strip()
+                      if not actual_area or area_to_int(actual_area) != area_to_int(row["area_id"]):
+                          raise RuntimeError(
+                              f"OSPF interface {row['interface']} area verification failed: "
+                              f"expected {row['area_id']}, got {actual_area}"
+                          )
+
+              if plan["has_area_config"]:
+                  area_output = run_command(
+                      shell,
+                      "show ip ospf configuration area json",
+                      "verify OSPF area configuration",
+                      timeout=90
+                  )
+                  parse_json_payload(area_output, "OSPF area configuration")
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+
+          try:
+              plan = build_ospf_plan()
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              for command in plan["commands"]:
+                  stage = f"apply {command}"
+                  run_command(shell, command, stage, timeout=20)
+
+              # Leave config mode by prompt, not by a fixed exit count: an
+              # extra "exit" drops to ">" where "write" is an unknown command.
+              stage = "exit configuration mode"
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+
+              stage = "verify OSPF instance configuration"
+              verify_ospf_instance(shell, plan)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute OSPF router instances set script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ospf_router_instances_set_exec_{{ ansible_host }}.py"
+      register: ospf_router_instances_set_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert OSPF router instances set result to JSON
+      ansible.builtin.set_fact:
+        ospf_router_instances_set_result: "{{ ospf_router_instances_set_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display OSPF router instances set result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': ospf_router_instances_set_result.ip, 'status': ospf_router_instances_set_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save OSPF router instances set result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ospf_router_instances_set.yml"
+        content: |
+          {{ {'ip': ospf_router_instances_set_result.ip, 'status': ospf_router_instances_set_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if OSPF router instances set failed
+      ansible.builtin.fail:
+        msg: >-
+          OSPF router instances SET failed during
+          {{ ospf_router_instances_set_result.stage | default('execution') }}:
+          {{ ospf_router_instances_set_result.error | default('Unknown error') }}
+      when: ospf_router_instances_set_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          OSPF router instance configured on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_ospf_router_instances_set.yml
+      when: ospf_router_instances_set_result.status == "success"

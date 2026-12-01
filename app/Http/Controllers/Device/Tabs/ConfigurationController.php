@@ -399,6 +399,14 @@ class ConfigurationController implements DeviceTab
             $tabs[] = ['name' => __('Multiple Ring Protection'), 'url' => 'multipleringprotection'];
         }
 
+        // 100G switches: same order as the vendor's 100G L2 menu
+        // (the other L2 tabs are hidden there by config_module_support.yaml).
+        if ((\App\Services\DeviceCapabilities::for($device)['speed_slug'] ?? null) === '100g') {
+            $order = ['vlansconfig', 'stpconfig', 'igmpconfig', 'arpconfig', 'lldpconfig', 'portchannelconfig', 'dhcpsnoopingconfig'];
+            $rank = fn ($t) => ($i = array_search($t['url'], $order, true)) === false ? PHP_INT_MAX : $i;
+            usort($tabs, fn ($a, $b) => $rank($a) <=> $rank($b));
+        }
+
         return $tabs;
     }
 
@@ -409,6 +417,7 @@ class ConfigurationController implements DeviceTab
             ['name' => __('VLAN Interface IPv6'), 'url' => 'vlaninterfaceipv6config'],
             ['name' => __('Static Route'), 'url' => 'staticrouteconfig'],
             ['name' => __('IPv6 Route'), 'url' => 'ipv6routeconfig'],
+            ['name' => __('OSPF'), 'url' => 'ospf100gconfig'],
             ['name' => __('IGMP Proxy'), 'url' => 'igmpproxyconfig'],
             ['name' => __('DHCP Configuration'), 'url' => 'dhcp100gconfig'],
             ['name' => __('DHCP Client'), 'url' => 'dhcpclientconfig'],

@@ -1,0 +1,513 @@
+# ==========================================
+# ospf_router_interfaces_edit.yml
+# Created on Nov 30, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Edit OSPF Router Interface
+# =============================================================================
+#
+# Description:
+# Updates the editable OSPF interface fields shown in the Edit GUI. Interface,
+# Instance ID, and Area identify the existing OSPF interface and are not changed.
+#
+# GUI Fields:
+#   Fixed: Interface, Instance ID, Area
+#   Editable: Cost, Priority, Network, MTU Ignore, Re-transmit Interval,
+#             Transmit Delay, Hello Interval, Dead Interval, Auth Type,
+#             MD5 Auth ID and MD5 Auth Key (repeatable)
+#
+# Input:
+#   interface, instance_id, area_id
+#   cost (empty = automatic), priority, network, mtu_ignore
+#   retransmit_interval, transmit_delay, hello_interval, dead_interval
+#   auth_type - No Auth, Simple, or MD5
+#   md5_auth_id, md5_auth_key - one MD5 key pair
+#   md5_auth_ids, md5_auth_keys - comma-separated pairs for multiple keys
+#   md5_keys - optional list of {id, key} objects for structured input
+#
+# Example:
+# ansible-playbook -i hosts/192.168.0.1.yml playbooks/ospf/switchv1alphabridge/100g/interfaces/ospf_router_interfaces_edit.yml -e "interface=loopback1 instance_id=1 area_id=0 cost=1 priority=1 network=loopback mtu_ignore=true retransmit_interval=5 transmit_delay=1 hello_interval=10 dead_interval=30 auth_type=MD5 md5_auth_id=2 md5_auth_key=34"
+#
+# Output:
+#   output/<switch_ip>_ospf_router_interfaces_edit.yml
+# =============================================================================
+
+- name: Edit OSPF router interface
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate OSPF router interface edit input
+      ansible.builtin.assert:
+        that:
+          - interface is defined and interface | string | trim | length > 0
+          - instance_id is defined and instance_id | string | trim is match('^[0-9]+$')
+          - area_id is defined and area_id | string | trim | length > 0
+          - cost is not defined or cost | string | trim is match('^[0-9]*$')
+          - priority is defined and priority | string | trim is match('^[0-9]+$')
+          - network is defined and network | string | trim | length > 0
+          - mtu_ignore is defined
+          - retransmit_interval is defined and retransmit_interval | string | trim is match('^[0-9]+$')
+          - transmit_delay is defined and transmit_delay | string | trim is match('^[0-9]+$')
+          - hello_interval is defined and hello_interval | string | trim is match('^[0-9]+$')
+          - dead_interval is defined and dead_interval | string | trim is match('^[0-9]+$')
+          - auth_type is defined and auth_type | string | trim | lower in ['no auth', 'none', 'simple', 'md5', 'message-digest']
+          - >-
+            (auth_type | default('') | lower not in ['md5', 'message-digest']) or
+            ((md5_keys is defined and md5_keys | length > 0) or
+            ((md5_auth_id is defined and md5_auth_id | string | trim | length > 0) and
+            (md5_auth_key is defined and md5_auth_key | string | trim | length > 0)) or
+            ((md5_auth_ids is defined and md5_auth_ids | string | trim | length > 0) and
+            (md5_auth_keys is defined and md5_auth_keys | string | trim | length > 0)))
+        fail_msg: >-
+          Provide the fixed interface, instance_id, and area_id, all editable
+          OSPF interface fields, and an MD5 ID/key pair when auth_type is MD5.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for OSPF router interface edit
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ospf_router_interfaces_edit_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          INTERFACE = {{ interface | string | trim | to_json }}
+          INSTANCE_ID = {{ instance_id | string | trim | to_json }}
+          AREA_ID = {{ area_id | string | trim | to_json }}
+          COST = {{ cost | default('') | string | trim | to_json }}
+          PRIORITY = {{ priority | string | trim | to_json }}
+          NETWORK = {{ network | string | trim | lower | to_json }}
+          MTU_IGNORE = {{ mtu_ignore | string | trim | lower | to_json }}
+          RETRANSMIT_INTERVAL = {{ retransmit_interval | string | trim | to_json }}
+          TRANSMIT_DELAY = {{ transmit_delay | string | trim | to_json }}
+          HELLO_INTERVAL = {{ hello_interval | string | trim | to_json }}
+          DEAD_INTERVAL = {{ dead_interval | string | trim | to_json }}
+          AUTH_TYPE = {{ auth_type | string | trim | lower | to_json }}
+          MD5_KEYS_INPUT = json.loads({{ (md5_keys | default([]) | to_json) | to_json }})
+          MD5_AUTH_ID = {{ md5_auth_id | default('') | string | trim | to_json }}
+          MD5_AUTH_KEY = {{ md5_auth_key | default('') | string | trim | to_json }}
+          MD5_AUTH_IDS = {{ md5_auth_ids | default('') | string | trim | to_json }}
+          MD5_AUTH_KEYS = {{ md5_auth_keys | default('') | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|bad parameter|'
+              r'too many parameters)\b|'
+              r'\bexecute\s+Fail\(-?\d+\)'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+          NETWORK_MAP = {
+              "loopback": "loopback",
+              "broadcast": "broadcast",
+              "point-to-point": "point-to-point",
+              "point to point": "point-to-point",
+              "p2p": "point-to-point",
+              "non-broadcast": "non-broadcast",
+              "non broadcast": "non-broadcast",
+              "nbma": "non-broadcast",
+              "point-to-multipoint": "point-to-multipoint",
+              "point to multipoint": "point-to-multipoint",
+              "p2mp": "point-to-multipoint"
+          }
+
+
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          def parse_interface_json(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "")
+              clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', "", clean)
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              start_match = re.search(r'(?m)^[ \t]*\{', clean)
+              if start_match is None:
+                  raise ValueError("OSPF interface JSON object was not found")
+              start = start_match.start()
+              try:
+                  result, _ = json.JSONDecoder().raw_decode(clean, start)
+              except json.JSONDecodeError:
+                  result = {}
+                  decoder = json.JSONDecoder()
+                  record_pattern = re.compile(r'"([^"\\]+)"\s*:\s*(\{)')
+                  for match in record_pattern.finditer(clean, start):
+                      try:
+                          entry, _ = decoder.raw_decode(clean, match.start(2))
+                      except json.JSONDecodeError:
+                          continue
+                      if isinstance(entry, dict):
+                          result[match.group(1)] = entry
+                  if not result:
+                      raise ValueError("Unable to parse OSPF interface JSON")
+              if not isinstance(result, dict):
+                  raise ValueError("OSPF interface command did not return a JSON object")
+              return result
+
+
+          def normalize_inputs():
+              if not re.fullmatch(r"[A-Za-z0-9_.:/-]+", INTERFACE):
+                  raise ValueError("interface contains unsupported characters")
+              if not re.fullmatch(r"\d+", INSTANCE_ID):
+                  raise ValueError("instance_id must be numeric")
+              if not re.fullmatch(r"\d+", AREA_ID):
+                  raise ValueError("area_id must be a numeric OSPF area ID")
+              # Empty cost = the switch's automatic (bandwidth-based) cost.
+              if COST and (not re.fullmatch(r"\d+", COST) or not 1 <= int(COST) <= 65535):
+                  raise ValueError("cost must be an integer from 1 to 65535")
+              if not re.fullmatch(r"\d+", PRIORITY) or not 0 <= int(PRIORITY) <= 255:
+                  raise ValueError("priority must be an integer from 0 to 255")
+              if NETWORK not in NETWORK_MAP:
+                  raise ValueError("network must be Loopback, Broadcast, Point-to-Point, Non-Broadcast, or Point-to-Multipoint")
+
+              numeric_fields = (
+                  (RETRANSMIT_INTERVAL, "retransmit_interval"),
+                  (TRANSMIT_DELAY, "transmit_delay"),
+                  (HELLO_INTERVAL, "hello_interval"),
+                  (DEAD_INTERVAL, "dead_interval")
+              )
+              for value, label in numeric_fields:
+                  if not re.fullmatch(r"\d+", value) or int(value) <= 0:
+                      raise ValueError(f"{label} must be a positive integer")
+              if MTU_IGNORE not in ("true", "false", "yes", "no", "enable", "disable", "enabled", "disabled", "1", "0"):
+                  raise ValueError("mtu_ignore must be a boolean or Enable/Disable")
+
+              auth = AUTH_TYPE.replace(" ", "-")
+              if auth not in ("no-auth", "none", "simple", "md5", "message-digest"):
+                  raise ValueError("auth_type must be No Auth, Simple, or MD5")
+              keys = []
+              for item in MD5_KEYS_INPUT:
+                  if not isinstance(item, dict):
+                      raise ValueError("Each md5_keys entry must contain id and key")
+                  key_id = str(item.get("id", "")).strip()
+                  key_value = str(item.get("key", "")).strip()
+                  keys.append({"id": key_id, "key": key_value})
+
+              ids = [value.strip() for value in MD5_AUTH_IDS.split(",") if value.strip()]
+              auth_keys = [value.strip() for value in MD5_AUTH_KEYS.split(",") if value.strip()]
+              if MD5_AUTH_ID or MD5_AUTH_KEY:
+                  if not MD5_AUTH_ID or not MD5_AUTH_KEY:
+                      raise ValueError("Provide both md5_auth_id and md5_auth_key")
+                  ids.append(MD5_AUTH_ID)
+                  auth_keys.append(MD5_AUTH_KEY)
+              if ids or auth_keys:
+                  if len(ids) != len(auth_keys):
+                      raise ValueError(
+                          "md5_auth_ids and md5_auth_keys must contain the same number of comma-separated values"
+                      )
+                  keys.extend(
+                      {"id": key_id, "key": key_value}
+                      for key_id, key_value in zip(ids, auth_keys)
+                  )
+
+              unique_keys = []
+              for item in keys:
+                  key_id = str(item.get("id", "")).strip()
+                  key_value = str(item.get("key", "")).strip()
+                  if not re.fullmatch(r"\d+", key_id) or not 1 <= int(key_id) <= 255:
+                      raise ValueError("MD5 Auth ID must be an integer from 1 to 255")
+                  if not key_value:
+                      raise ValueError("MD5 Auth Key cannot be empty")
+                  if any(existing["id"] == key_id for existing in unique_keys):
+                      raise ValueError(f"Duplicate MD5 Auth ID: {key_id}")
+                  unique_keys.append({"id": key_id, "key": key_value})
+              keys = unique_keys
+              if auth in ("md5", "message-digest") and not keys:
+                  raise ValueError("Provide at least one MD5 Auth ID and MD5 Auth Key")
+              return auth, keys
+
+
+          def build_commands(current, auth, keys):
+              current_instance = str(
+                  current.get("ospfInstance", current.get("instanceId", ""))
+              ).strip()
+              current_area = str(current.get("area", "")).strip()
+              if current_instance != INSTANCE_ID:
+                  raise ValueError(
+                      f"Interface {INTERFACE} is not configured for OSPF instance {INSTANCE_ID}"
+                  )
+              if current_area != AREA_ID:
+                  raise ValueError(
+                      f"Interface {INTERFACE} is configured for area {current_area}, not {AREA_ID}"
+                  )
+
+              commands = [
+                  f"interface {INTERFACE}",
+                  f"ip ospf cost {int(COST)}" if COST else "no ip ospf cost",
+                  f"ip ospf priority {int(PRIORITY)}"
+              ]
+              network_value = NETWORK_MAP[NETWORK]
+              if network_value != "loopback":
+                  commands.append(f"ip ospf network {network_value}")
+              else:
+                  commands.append("no ip ospf network")
+
+              mtu_enabled = MTU_IGNORE in ("true", "yes", "enable", "enabled", "1")
+              commands.append(
+                  "ip ospf mtu-ignore" if mtu_enabled else "no ip ospf mtu-ignore"
+              )
+              commands.extend([
+                  f"ip ospf retransmit-interval {int(RETRANSMIT_INTERVAL)}",
+                  f"ip ospf transmit-delay {int(TRANSMIT_DELAY)}",
+                  f"ip ospf hello-interval {int(HELLO_INTERVAL)}",
+                  f"ip ospf dead-interval {int(DEAD_INTERVAL)}"
+              ])
+
+              # Remove existing message-digest keys before applying the GUI list.
+              for old_key in current.get("md5-key", []):
+                  if isinstance(old_key, dict) and old_key.get("id") is not None:
+                      commands.append(
+                          f"no ip ospf message-digest-key {int(old_key['id'])}"
+                      )
+
+              if auth in ("no-auth", "none"):
+                  commands.append("no ip ospf authentication")
+              elif auth == "simple":
+                  commands.append("ip ospf authentication")
+              else:
+                  commands.append("ip ospf authentication message-digest")
+                  for key in keys:
+                      commands.append(
+                          f"ip ospf message-digest-key {int(key['id'])} md5 {key['key']}"
+                      )
+              commands.append("exit")
+              return commands
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+          try:
+              auth, keys = normalize_inputs()
+              network_value = NETWORK_MAP[NETWORK]
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST, port=PORT, username=USER, password=PASSWORD,
+                  look_for_keys=False, allow_agent=False,
+                  timeout=20, auth_timeout=20, banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+              stage = "read OSPF interface configuration"
+              output = run_command(
+                  shell,
+                  "show ip ospf configuration interface json",
+                  stage,
+                  timeout=90
+              )
+              interfaces = parse_interface_json(output)
+              current = interfaces.get(INTERFACE)
+              if not isinstance(current, dict):
+                  raise ValueError(f"OSPF interface {INTERFACE!r} was not found")
+              commands = build_commands(current, auth, keys)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+              for command in commands:
+                  stage = f"apply {command}"
+                  run_command(shell, command, stage, timeout=20)
+              # Leave config mode by prompt, not by a fixed exit count: an
+              # extra "exit" drops to ">" where "write" is an unknown command.
+              stage = "exit configuration mode"
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+
+              stage = "verify OSPF interface configuration"
+              verify_output = run_command(
+                  shell,
+                  "show ip ospf configuration interface json",
+                  stage,
+                  timeout=90
+              )
+              verified = parse_interface_json(verify_output).get(INTERFACE)
+              if not isinstance(verified, dict):
+                  raise RuntimeError(f"OSPF interface {INTERFACE!r} was not returned after edit")
+              expected_fields = {
+                  "ospfInstance": INSTANCE_ID,
+                  "area": AREA_ID,
+                  "cost": str(int(COST)) if COST else "",
+                  # The switch omits priority from JSON when it is at the
+                  # default value, matching the interface getter's default.
+                  "priority": str(verified.get("priority", 1)).strip(),
+                  "hello-interval": str(int(HELLO_INTERVAL)),
+                  "dead-interval": str(int(DEAD_INTERVAL)),
+                  "retransmit-interval": str(int(RETRANSMIT_INTERVAL)),
+                  "transmit-delay": str(int(TRANSMIT_DELAY)),
+                  "network": network_value
+              }
+              for field, expected in expected_fields.items():
+                  actual_default = 1 if field == "priority" else ""
+                  actual = str(verified.get(field, actual_default)).strip()
+                  if actual.lower() != expected.lower():
+                      raise RuntimeError(
+                          f"OSPF interface {field} verification failed: expected "
+                          f"{expected}, got {actual}"
+                      )
+
+              print(json.dumps({"ip": HOST, "status": "success"}, indent=4))
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute OSPF router interface edit script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ospf_router_interfaces_edit_exec_{{ ansible_host }}.py"
+      register: ospf_router_interfaces_edit_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert OSPF router interface edit result to JSON
+      ansible.builtin.set_fact:
+        ospf_router_interfaces_edit_result: "{{ ospf_router_interfaces_edit_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display OSPF router interface edit result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': ospf_router_interfaces_edit_result.ip, 'status': ospf_router_interfaces_edit_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save OSPF router interface edit result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ospf_router_interfaces_edit.yml"
+        content: |
+          {{ {'ip': ospf_router_interfaces_edit_result.ip, 'status': ospf_router_interfaces_edit_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if OSPF router interface edit failed
+      ansible.builtin.fail:
+        msg: >-
+          OSPF router interface EDIT failed during
+          {{ ospf_router_interfaces_edit_result.stage | default('execution') }}:
+          {{ ospf_router_interfaces_edit_result.error | default('Unknown error') }}
+      when: ospf_router_interfaces_edit_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          OSPF router interface edited on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_ospf_router_interfaces_edit.yml
+      when: ospf_router_interfaces_edit_result.status == "success"

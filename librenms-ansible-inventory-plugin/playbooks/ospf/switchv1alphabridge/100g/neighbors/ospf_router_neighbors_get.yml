@@ -1,0 +1,344 @@
+# ==========================================
+# ospf_router_neighbors_get.yml
+# Created on Nov 30, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Get OSPF Router Neighbors
+# =============================================================================
+#
+# Description:
+# Reads OSPF neighbors from `show ip ospf neighbor json` and formats them
+# using the OSPF Neighbors GUI column names.
+#
+# GUI Fields:
+#   Neighbor ID, Instance ID, VPN, Priority, State, Dead Time(s), Address,
+#   Interface
+#
+# Command:
+#   show ip ospf neighbor json
+#
+# Output:
+#   output/<switch_ip>_ospf_router_neighbors_get.yml
+# =============================================================================
+
+- name: Get OSPF router neighbors
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for OSPF router neighbors get
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ospf_router_neighbors_get_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|bad parameter|'
+              r'too many parameters)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through paging until the prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=90):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          def run_command(shell, command, stage, timeout=90):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          def parse_neighbor_json(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "")
+              clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', "", clean)
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              object_start = re.search(r'(?m)^[ \t]*\{', clean)
+              if object_start is None:
+                  raise ValueError("OSPF neighbor JSON object was not found")
+              try:
+                  data, _ = json.JSONDecoder().raw_decode(
+                      clean, object_start.start()
+                  )
+              except json.JSONDecodeError as exc:
+                  # Recover complete instance records if logs disrupt the
+                  # outer JSON separators.
+                  data = {}
+                  decoder = json.JSONDecoder()
+                  record_pattern = re.compile(r'"([^"\\]+)"\s*:\s*(\{)')
+                  for match in record_pattern.finditer(clean, object_start.start()):
+                      try:
+                          record, _ = decoder.raw_decode(clean, match.start(2))
+                      except json.JSONDecodeError:
+                          continue
+                      if isinstance(record, dict):
+                          data[match.group(1)] = record
+                  if not data:
+                      raise ValueError(
+                          "Unable to parse OSPF neighbor JSON after pager/log cleanup"
+                      ) from exc
+              if not isinstance(data, dict):
+                  raise ValueError(
+                      "OSPF neighbor command did not return a JSON object"
+                  )
+
+              def get_value(record, aliases, default=""):
+                  if not isinstance(record, dict):
+                      return default
+                  normalized = {
+                      re.sub(r"[^a-z0-9]", "", str(key).lower()): value
+                      for key, value in record.items()
+                  }
+                  for alias in aliases:
+                      key = re.sub(r"[^a-z0-9]", "", alias.lower())
+                      if key in normalized and normalized[key] is not None:
+                          return normalized[key]
+                  return default
+
+              rows = []
+              for instance_id, instance in data.items():
+                  if not isinstance(instance, dict):
+                      continue
+                  vpn = str(get_value(
+                      instance, ("vrfname", "if-vrfname", "vpn", "vrf"), "default"
+                  )).strip() or "default"
+                  neighbors = get_value(
+                      instance, ("neighbors", "neighbor", "neighborTable"), {}
+                  )
+                  if isinstance(neighbors, list):
+                      neighbor_items = [
+                          (str(index), neighbor)
+                          for index, neighbor in enumerate(neighbors)
+                      ]
+                  elif isinstance(neighbors, dict):
+                      neighbor_items = list(neighbors.items())
+                  else:
+                      continue
+
+                  for neighbor_id, details in neighbor_items:
+                      if not isinstance(details, dict):
+                          continue
+                      rows.append({
+                          "Neighbor ID": str(get_value(
+                              details,
+                              ("neighborId", "neighbor-id", "neighborID", "routerId", "router-id"),
+                              neighbor_id
+                          )).strip(),
+                          "Instance ID": str(instance_id).strip(),
+                          "VPN": vpn,
+                          "Priority": str(get_value(
+                              details, ("priority", "neighborPriority"), ""
+                          )).strip(),
+                          "State": str(get_value(
+                              details, ("state", "neighborState"), ""
+                          )).strip(),
+                          "Dead Time(s)": str(get_value(
+                              details, ("deadTime", "dead-time", "deadTimer", "deadTimerSeconds"), ""
+                          )).strip(),
+                          "Address": str(get_value(
+                              details, ("address", "neighborAddress", "ipAddress", "ip"), ""
+                          )).strip(),
+                          "Interface": str(get_value(
+                              details, ("interface", "interfaceName", "ifname", "localInterface"), ""
+                          )).strip()
+                      })
+              return rows
+
+
+          ssh = None
+          shell = None
+          stage = "SSH connection"
+          try:
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "show OSPF neighbors"
+              output = run_command(
+                  shell,
+                  "show ip ospf neighbor json",
+                  stage,
+                  timeout=120
+              )
+
+              stage = "parse OSPF neighbors"
+              neighbors = parse_neighbor_json(output)
+              print(json.dumps({
+                  "ip": HOST,
+                  "neighbors": neighbors,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute OSPF router neighbors get script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ospf_router_neighbors_get_exec_{{ ansible_host }}.py"
+      register: ospf_router_neighbors_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert OSPF router neighbors result to JSON
+      ansible.builtin.set_fact:
+        ospf_router_neighbors_result: "{{ ospf_router_neighbors_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display OSPF router neighbors result
+      ansible.builtin.debug:
+        var: ospf_router_neighbors_result
+      when: ospf_router_neighbors_result.status == "success"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save OSPF router neighbors result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ospf_router_neighbors_get.yml"
+        content: |
+          {{ ospf_router_neighbors_result | to_nice_yaml(sort_keys=False) }}
+      when: ospf_router_neighbors_result.status == "success"
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if OSPF router neighbors get failed
+      ansible.builtin.fail:
+        msg: >-
+          OSPF router neighbors GET failed during
+          {{ ospf_router_neighbors_result.stage | default('execution') }}:
+          {{ ospf_router_neighbors_result.error | default('Unknown error') }}
+      when: ospf_router_neighbors_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          OSPF router neighbors retrieved successfully. Result saved to
+          output/{{ ansible_host }}_ospf_router_neighbors_get.yml
+      when: ospf_router_neighbors_result.status == "success"

@@ -1,0 +1,505 @@
+# ==========================================
+# ospf_router_instances_delete.yml
+# Created on Nov 27, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Delete OSPF Router Instances
+# =============================================================================
+#
+# Description:
+# Deletes one or more OSPF router instances selected in the OSPF Instances GUI.
+# Removes OSPF area bindings (`no ip ospf area`) from any interfaces associated
+# with each selected instance before deleting `no router ospf <instance_id>`.
+#
+# Input:
+#   instance_id  - one OSPF instance ID (1-65535), or
+#   instance_ids - list or comma-separated string of OSPF instance IDs
+#   vpn          - optional VRF filter/override (default: auto-detect from switch)
+#
+# Example:
+# ansible-playbook -i hosts/192.168.0.1.yml \
+#   playbooks/ospf/switchv1alphabridge/100g/instances/ospf_router_instances_delete.yml \
+#   -e "instance_id=34"
+#
+# Multi-select example:
+# ansible-playbook -i hosts/192.168.0.1.yml \
+#   playbooks/ospf/switchv1alphabridge/100g/instances/ospf_router_instances_delete.yml \
+#   -e "instance_ids=13,34"
+#
+# Output:
+#   output/<switch_ip>_ospf_router_instances_delete.yml
+# =============================================================================
+
+- name: Delete OSPF router instances
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate OSPF router instances delete input
+      ansible.builtin.assert:
+        that:
+          - >-
+            (instance_ids | default([]) | length > 0) or
+            (instance_id is defined and instance_id | string | trim | length > 0)
+        fail_msg: Provide instance_id or instance_ids containing the selected OSPF instance ID(s).
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for OSPF router instances delete
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ospf_router_instances_delete_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          INSTANCE_ID = {{ instance_id | default('') | string | trim | to_json }}
+          INSTANCE_IDS_INPUT = json.loads({{ (instance_ids | default([]) | to_json) | to_json }})
+          VPN_INPUT = {{ vpn | default('') | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|bad parameter|'
+              r'too many parameters)\b|'
+              r'\bexecute\s+Fail\(-?\d+\)'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Normalize single or multi-select OSPF instance IDs.
+          # --------------------------------------------------------------
+          def normalize_instance_ids():
+              requested = INSTANCE_IDS_INPUT
+              if isinstance(requested, str):
+                  text = requested.strip()
+                  if text.startswith("["):
+                      requested = json.loads(text)
+                  else:
+                      requested = [
+                          value.strip() for value in text.split(",") if value.strip()
+                      ]
+              elif isinstance(requested, (int, dict)):
+                  requested = [requested]
+              if not isinstance(requested, list):
+                  raise ValueError("instance_ids must be a list of OSPF instance IDs")
+              if INSTANCE_ID:
+                  requested = [INSTANCE_ID] + requested
+
+              ids = []
+              for value in requested:
+                  if isinstance(value, dict):
+                      raw = str(value.get("instance_id", value.get("id", ""))).strip()
+                  else:
+                      raw = str(value).strip()
+                  if not re.fullmatch(r"\d+", raw):
+                      raise ValueError(
+                          f"Invalid OSPF instance ID {raw!r}; must be an integer from 1 to 65535"
+                      )
+                  instance_num = int(raw)
+                  if not 1 <= instance_num <= 65535:
+                      raise ValueError(
+                          f"OSPF instance ID {instance_num} must be between 1 and 65535"
+                      )
+                  normalized = str(instance_num)
+                  if normalized not in ids:
+                      ids.append(normalized)
+
+              if not ids:
+                  raise ValueError("Provide at least one OSPF instance ID to delete")
+              return ids
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through pagination until the prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=60):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse JSON output from OSPF show commands.
+          # --------------------------------------------------------------
+          def parse_json_dict(output, label):
+              clean = ANSI_RE.sub("", output).replace("\r", "")
+              clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', "", clean)
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+
+              object_start = re.search(r'(?m)^[ \t]*[\{\[]', clean)
+              if object_start is None:
+                  raise ValueError(f"{label} JSON object was not found")
+
+              try:
+                  result, _ = json.JSONDecoder().raw_decode(
+                      clean, object_start.start()
+                  )
+              except json.JSONDecodeError as exc:
+                  result = {}
+                  decoder = json.JSONDecoder()
+                  record_pattern = re.compile(r'"([^"\\]+)"\s*:\s*(\{)')
+                  for match in record_pattern.finditer(clean, object_start.start()):
+                      name = match.group(1)
+                      try:
+                          record, _ = decoder.raw_decode(clean, match.start(2))
+                      except json.JSONDecodeError:
+                          continue
+                      if isinstance(record, dict):
+                          result[name] = record
+                  if not result:
+                      raise ValueError(
+                          f"Unable to parse {label} JSON after pager/log cleanup "
+                          f"(JSON error at line {exc.lineno}, column {exc.colno})"
+                      ) from exc
+
+              if isinstance(result, list) and not result:
+                  return {}
+              if not isinstance(result, dict):
+                  raise ValueError(f"{label} command did not return a JSON object")
+              return result
+
+
+          def get_value(details, aliases, default=""):
+              if not isinstance(details, dict):
+                  return default
+              normalized = {
+                  re.sub(r"[^a-z0-9]", "", str(key).lower()): value
+                  for key, value in details.items()
+              }
+              for alias in aliases:
+                  key = re.sub(r"[^a-z0-9]", "", alias.lower())
+                  if key in normalized and normalized[key] is not None:
+                      return normalized[key]
+              return default
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+
+          try:
+              instance_ids = normalize_instance_ids()
+              if VPN_INPUT and VPN_INPUT.lower() != "default":
+                  if not re.fullmatch(r"[A-Za-z0-9_.-]+", VPN_INPUT):
+                      raise ValueError(
+                          "vpn may contain only letters, numbers, underscores, periods, and hyphens"
+                      )
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "check existing OSPF instances"
+              existing_instances = parse_json_dict(
+                  run_command(
+                      shell,
+                      "show ip ospf configuration instance json",
+                      stage,
+                      timeout=90
+                  ),
+                  "OSPF instance configuration"
+              )
+              missing = [
+                  inst_id for inst_id in instance_ids
+                  if inst_id not in existing_instances
+              ]
+              if missing:
+                  raise ValueError(
+                      "OSPF instance(s) not found: " + ", ".join(missing)
+                  )
+
+              stage = "check existing OSPF interfaces"
+              existing_interfaces = parse_json_dict(
+                  run_command(
+                      shell,
+                      "show ip ospf configuration interface json",
+                      stage,
+                      timeout=90
+                  ),
+                  "OSPF interface configuration"
+              )
+
+              interfaces_by_instance = {inst_id: [] for inst_id in instance_ids}
+              for iface_name, details in existing_interfaces.items():
+                  if not isinstance(details, dict):
+                      continue
+                  inst = str(get_value(
+                      details, ("ospfInstance", "instanceId", "instance-id")
+                  )).strip()
+                  if inst in interfaces_by_instance:
+                      interfaces_by_instance[inst].append(str(iface_name).strip())
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              for inst_id in instance_ids:
+                  details = existing_instances.get(inst_id, {})
+                  detected_vpn = str(get_value(
+                      details, ("vrfname", "if-vrfname", "vpn", "vrf")
+                  )).strip()
+                  target_vpn = VPN_INPUT or detected_vpn or "default"
+                  if VPN_INPUT and detected_vpn and VPN_INPUT != detected_vpn:
+                      raise ValueError(
+                          f"OSPF instance {inst_id} belongs to VPN "
+                          f"{detected_vpn!r}, not {VPN_INPUT!r}"
+                      )
+
+                  for iface_name in interfaces_by_instance[inst_id]:
+                      stage = f"remove OSPF area binding on {iface_name}"
+                      run_command(shell, f"interface {iface_name}", stage, timeout=15)
+                      run_command(shell, "no ip ospf area", stage, timeout=15)
+                      run_command(shell, "exit", stage, timeout=10)
+
+                  stage = f"delete OSPF instance {inst_id}"
+                  delete_cmd = (
+                      f"no router ospf {inst_id} vrf {target_vpn}"
+                      if target_vpn and target_vpn.lower() != "default"
+                      else f"no router ospf {inst_id}"
+                  )
+                  run_command(shell, delete_cmd, stage, timeout=20)
+
+              # Leave config mode by prompt, not by a fixed exit count: an
+              # extra "exit" drops to ">" where "write" is an unknown command.
+              stage = "exit configuration mode"
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "save configuration"
+              run_command(shell, "write", stage, timeout=30)
+
+              stage = "verify deleted OSPF instances"
+              remaining_instances = parse_json_dict(
+                  run_command(
+                      shell,
+                      "show ip ospf configuration instance json",
+                      stage,
+                      timeout=90
+                  ),
+                  "OSPF instance configuration"
+              )
+              still_present = [
+                  inst_id for inst_id in instance_ids
+                  if inst_id in remaining_instances
+              ]
+              if still_present:
+                  raise RuntimeError(
+                      "OSPF instance(s) remain after deletion: "
+                      + ", ".join(still_present)
+                  )
+
+              stage = "verify deleted OSPF interface bindings"
+              remaining_interfaces = parse_json_dict(
+                  run_command(
+                      shell,
+                      "show ip ospf configuration interface json",
+                      stage,
+                      timeout=90
+                  ),
+                  "OSPF interface configuration"
+              )
+              still_bound = [
+                  iface_name
+                  for iface_name, details in remaining_interfaces.items()
+                  if isinstance(details, dict)
+                  and str(get_value(
+                      details, ("ospfInstance", "instanceId", "instance-id")
+                  )).strip() in instance_ids
+              ]
+              if still_bound:
+                  raise RuntimeError(
+                      "OSPF interface binding(s) remain after deletion: "
+                      + ", ".join(still_bound)
+                  )
+
+              stage = "verify OSPF area configuration"
+              run_command(
+                  shell,
+                  "show ip ospf configuration area json",
+                  stage,
+                  timeout=90
+              )
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute OSPF router instances delete script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ospf_router_instances_delete_exec_{{ ansible_host }}.py"
+      register: ospf_router_instances_delete_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert OSPF router instances delete result to JSON
+      ansible.builtin.set_fact:
+        ospf_router_instances_delete_result: "{{ ospf_router_instances_delete_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display OSPF router instances delete result
+      ansible.builtin.debug:
+        msg: "{{ {'ip': ospf_router_instances_delete_result.ip, 'status': ospf_router_instances_delete_result.status} | to_nice_yaml(sort_keys=False) }}"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save OSPF router instances delete result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ospf_router_instances_delete.yml"
+        content: |
+          {{ {'ip': ospf_router_instances_delete_result.ip, 'status': ospf_router_instances_delete_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if OSPF router instances delete failed
+      ansible.builtin.fail:
+        msg: >-
+          OSPF router instances DELETE failed during
+          {{ ospf_router_instances_delete_result.stage | default('execution') }}:
+          {{ ospf_router_instances_delete_result.error | default('Unknown error') }}
+      when: ospf_router_instances_delete_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          OSPF router instance(s) deleted on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_ospf_router_instances_delete.yml
+      when: ospf_router_instances_delete_result.status == "success"

@@ -8027,6 +8027,391 @@ public function getvlan($hostname)
         ]);
     }
 
+    /* --------------------------- OSPF (100G switches) --------------------------- */
+
+    // playbooks/ospf/switchv1alphabridge/100g/<path>.yml -> output/<ip>_<basename>.yml
+    private const OSPF100G = [
+        'instances'       => 'instances/ospf_router_instances_get',
+        'instance_set'    => 'instances/ospf_router_instances_set',
+        'instance_edit'   => 'instances/ospf_router_instances_edit',
+        'instance_delete' => 'instances/ospf_router_instances_delete',
+        'interfaces'      => 'interfaces/ospf_router_interfaces_get',
+        'interface_edit'  => 'interfaces/ospf_router_interfaces_edit',
+        'neighbors'       => 'neighbors/ospf_router_neighbors_get',
+    ];
+
+    private const OSPF_AREA_TYPES = ['Default', 'Stub', 'Totally Stub', 'NSSA', 'Totally NSSA'];
+    private const OSPF_AUTH_TYPES = ['No Auth', 'Simple', 'MD5'];
+    private const OSPF_PROTOCOLS  = ['connected', 'static', 'rip', 'bgp'];
+
+    private function ospf100gFile(string $hostname, string $key): string
+    {
+        return "{$this->pluginPath}/output/{$hostname}_" . basename(self::OSPF100G[$key]) . ".yml";
+    }
+
+    private function ospf100gRun(string $hostname, string $key, array $vars = [], bool $keepEmpty = false): array
+    {
+        return $this->run100gPlaybook(
+            $hostname,
+            'ospf100g',
+            "{$this->pluginPath}/playbooks/ospf/switchv1alphabridge/100g/" . self::OSPF100G[$key] . ".yml",
+            $this->ospf100gFile($hostname, $key),
+            $vars,
+            $keepEmpty
+        );
+    }
+
+    private function ospf100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['family'] ?? null) === 'switchv1alphabridge' && ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error('This OSPF configuration is only for 100G V1 switches', null);
+    }
+
+    /** Last saved read of a section (formatted), or null. */
+    private function ospf100gSaved(string $hostname, string $section): ?array
+    {
+        $file  = $this->ospf100gFile($hostname, $section);
+        $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+        return is_array($saved) && strtolower((string) ($saved['status'] ?? '')) === 'success'
+            ? $this->formatOspf100g($section, $saved)
+            : null;
+    }
+
+    private function formatOspf100g(string $key, array $d): array
+    {
+        $list  = fn (string $k) => is_array($d[$k] ?? null) ? $d[$k] : [];
+        $split = fn ($v) => array_values(array_filter(array_map('trim', explode(',', (string) $v)), 'strlen'));
+
+        switch ($key) {
+            case 'instances':
+                return array_map(function ($r) use ($split) {
+                    $redistribute = [];
+                    foreach (self::OSPF_PROTOCOLS as $p) {
+                        $redistribute[$p] = (bool) ($r['Redistribute'][$p] ?? false);
+                    }
+
+                    return [
+                        'instance_id'   => (string) ($r['Instance ID'] ?? ''),
+                        'router_id'     => (string) ($r['Router ID'] ?? ''),
+                        'vpn'           => (string) ($r['VPN'] ?? '') ?: 'default',
+                        'interfaces'    => $split($r['Interfaces'] ?? ''),
+                        'areas'         => $split($r['Areas'] ?? ''),
+                        'redistribute'  => $redistribute,
+                        'area_settings' => array_map(fn ($a) => [
+                            'area_id'        => (string) ($a['Area ID'] ?? ''),
+                            'area_type'      => (string) ($a['Area Type'] ?? 'Default'),
+                            'area_auth_type' => (string) ($a['Area auth Type'] ?? 'No Auth'),
+                        ], is_array($r['Area Settings'] ?? null) ? $r['Area Settings'] : []),
+                    ];
+                }, $list('instances'));
+            case 'interfaces':
+                return array_map(fn ($r) => [
+                    'interface'           => (string) ($r['Interface'] ?? ''),
+                    'instance_id'         => (string) ($r['Instance ID'] ?? ''),
+                    'area'                => (string) ($r['Area'] ?? ''),
+                    'vpn'                 => (string) ($r['VPN'] ?? '') ?: 'default',
+                    'priority'            => (string) ($r['Priority'] ?? ''),
+                    'network'             => (string) ($r['Network'] ?? ''),
+                    'cost'                => (string) ($r['Cost'] ?? ''),
+                    'mtu_ignore'          => (string) ($r['MTU Ignore'] ?? 'No'),
+                    'hello_interval'      => (string) ($r['Hello Interval'] ?? ''),
+                    'dead_interval'       => (string) ($r['Dead Interval'] ?? ''),
+                    'retransmit_interval' => (string) ($r['Re-transmit Interval'] ?? ''),
+                    'transmit_delay'      => (string) ($r['Transmit Delay'] ?? ''),
+                    'auth_type'           => (string) ($r['Auth Type'] ?? 'No Auth') ?: 'No Auth',
+                    'md5_key_ids'         => array_values(array_map('strval', is_array($r['MD5 Key IDs'] ?? null) ? $r['MD5 Key IDs'] : [])),
+                ], $list('interfaces'));
+            case 'neighbors':
+                return array_map(fn ($r) => [
+                    'neighbor_id' => (string) ($r['Neighbor ID'] ?? ''),
+                    'instance_id' => (string) ($r['Instance ID'] ?? ''),
+                    'vpn'         => (string) ($r['VPN'] ?? ''),
+                    'priority'    => (string) ($r['Priority'] ?? ''),
+                    'state'       => (string) ($r['State'] ?? ''),
+                    'dead_time'   => (string) ($r['Dead Time(s)'] ?? ''),
+                    'address'     => (string) ($r['Address'] ?? ''),
+                    'interface'   => (string) ($r['Interface'] ?? ''),
+                ], $list('neighbors'));
+        }
+
+        return [];
+    }
+
+    /** Interfaces offered in "Network Configure": VLAN interfaces with an IP (saved L3 read) and interfaces already in OSPF. */
+    private function ospf100gCandidates(string $hostname, array $interfaces): array
+    {
+        $names = array_column($interfaces, 'interface');
+        $vlanIp = $this->l3ReadGet($hostname, 'vlanip') ?? [];
+        foreach ($vlanIp['vlan_interface_ip_attribute'] ?? [] as $row) {
+            if (!empty($row['vlan_id'])) {
+                $names[] = 'vlan' . (int) $row['vlan_id'];
+            }
+        }
+        $names = array_values(array_unique($names));
+        natsort($names);
+
+        return array_values($names);
+    }
+
+    /**
+     * GET l3/ospf100g/show/{section}/{hostname}   section: instances|interfaces|neighbors
+     * ?cached=1 returns the last saved result without contacting the switch.
+     */
+    public function getospf100g(Request $request, $section, $hostname)
+    {
+        if (!in_array($section, ['instances', 'interfaces', 'neighbors'], true)) {
+            return $this->error("Unknown OSPF section {$section}", null);
+        }
+        if ($unsupported = $this->ospf100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file = $this->ospf100gFile($hostname, $section);
+            $data = $this->ospf100gSaved($hostname, $section);
+
+            return $data !== null
+                ? $this->success($this->ospf100gPayload($hostname, $section, $data, true, filemtime($file)))
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->ospf100gRun($hostname, $section);
+
+        return $error ?: $this->success($this->ospf100gPayload($hostname, $section, $this->formatOspf100g($section, $result), false, time()));
+    }
+
+    private function ospf100gPayload(string $hostname, string $section, array $data, bool $cached, int $time): array
+    {
+        $payload = ['data' => $data, 'cached' => $cached, 'updated_at' => $time];
+        if ($section === 'instances') {
+            $payload['candidates'] = $this->ospf100gCandidates($hostname, $this->ospf100gSaved($hostname, 'interfaces') ?? []);
+        }
+
+        return $payload;
+    }
+
+    /** Validate the Network Configure rows; returns [error message|null, rows]. */
+    private function ospf100gNetworkRows(array $rows, string $instanceId, array $interfaces): array
+    {
+        $seen  = [];
+        $areas = [];
+        $out   = [];
+        $boundTo = array_column($interfaces, 'instance_id', 'interface');
+
+        foreach ($rows as $i => $row) {
+            $n     = $i + 1;
+            $iface = strtolower(trim((string) ($row['interface'] ?? '')));
+            $area  = trim((string) ($row['area_id'] ?? ''));
+            $type  = (string) ($row['area_type'] ?? 'Default');
+            $auth  = (string) ($row['area_auth_type'] ?? 'No Auth');
+
+            if (!preg_match('/^(vlan\d{1,4}|loopback\d{1,4}|[a-z]{2}\d+\/\d+\/\d+)$/', $iface)) {
+                return ["Network Configure row {$n}: enter an interface like vlan100 or loopback1", []];
+            }
+            if (isset($seen[$iface])) {
+                return ["Interface {$iface} is listed twice", []];
+            }
+            $seen[$iface] = true;
+            if (isset($boundTo[$iface]) && $boundTo[$iface] !== $instanceId) {
+                return ["Interface {$iface} already belongs to OSPF instance {$boundTo[$iface]}", []];
+            }
+            $areaOk = (ctype_digit($area) && (int) $area <= 4294967295) || filter_var($area, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4);
+            if (!$areaOk) {
+                return ["Network Configure row {$n}: Area ID must be 0-4294967295 or an IPv4 address", []];
+            }
+            if (!in_array($type, self::OSPF_AREA_TYPES, true) || !in_array($auth, self::OSPF_AUTH_TYPES, true)) {
+                return ["Network Configure row {$n}: unknown Area Type or Area auth Type", []];
+            }
+            $areaKey = ctype_digit($area) ? (string) (int) $area : (string) ip2long($area);
+            if ($areaKey === '0' && in_array($type, ['Stub', 'Totally Stub', 'NSSA', 'Totally NSSA'], true)) {
+                return ['Area 0 is the backbone area and cannot be Stub or NSSA', []];
+            }
+            if (isset($areas[$areaKey]) && $areas[$areaKey] !== [$type, $auth]) {
+                return ["Area {$area} has different Area Type / Area auth Type in two rows", []];
+            }
+            $areas[$areaKey] = [$type, $auth];
+            $out[] = ['interface' => $iface, 'area_id' => $area, 'area_type' => $type, 'area_auth_type' => $auth];
+        }
+
+        return [null, $out];
+    }
+
+    /**
+     * POST l3/ospf100g/set/{hostname}
+     *   action=instance_set     instance_id, router_id?, vpn?, network[], redistribute{connected,static,rip,bgp}
+     *   action=instance_edit    instance_id, vpn, router_id?, network[], redistribute{...}, metric_type{...}, metric{...}
+     *   action=instance_delete  instance_ids[]
+     *   action=interface_edit   interface, instance_id, area_id, cost?, priority, network, mtu_ignore,
+     *                           retransmit_interval, transmit_delay, hello_interval, dead_interval,
+     *                           auth_type, md5_keys[{id,key}]
+     */
+    public function setospf100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->ospf100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $action = (string) $request->input('action');
+        $instances  = $this->ospf100gSaved($hostname, 'instances') ?? [];
+        $interfaces = $this->ospf100gSaved($hostname, 'interfaces') ?? [];
+        $existing   = array_column($instances, 'instance_id');
+
+        switch ($action) {
+            case 'instance_set':
+            case 'instance_edit':
+                $v = $request->validate([
+                    'instance_id'            => 'required|integer|min:1|max:65535',
+                    'router_id'              => 'nullable|ipv4',
+                    'vpn'                    => ['nullable', 'string', 'max:31', 'regex:/^[A-Za-z0-9_.-]+$/'],
+                    'network'                => 'present|array|max:64',
+                    'redistribute'           => 'array',
+                    'redistribute.*'         => 'boolean',
+                    'metric_type'            => 'array',
+                    'metric_type.*'          => 'nullable|in:Default,1,2',
+                    'metric'                 => 'array',
+                    'metric.*'               => 'nullable|integer|min:0|max:16777214',
+                ]);
+                $id = (string) (int) $v['instance_id'];
+                if (($v['router_id'] ?? '') === '0.0.0.0') {
+                    return $this->error('Router ID cannot be 0.0.0.0', null);
+                }
+                if ($action === 'instance_set' && in_array($id, $existing, true)) {
+                    return $this->error("OSPF instance {$id} already exists - use Edit", null);
+                }
+                if ($action === 'instance_edit' && $instances && !in_array($id, $existing, true)) {
+                    return $this->error("OSPF instance {$id} does not exist - press Refresh", null);
+                }
+                [$rowError, $rows] = $this->ospf100gNetworkRows($v['network'], $id, $interfaces);
+                if ($rowError) {
+                    return $this->error($rowError, null);
+                }
+
+                $vars = [
+                    'instance_id'       => $id,
+                    'vpn'               => $v['vpn'] ?? 'default' ?: 'default',
+                    'network_configure' => $rows,
+                ];
+                foreach (self::OSPF_PROTOCOLS as $p) {
+                    $on = (bool) ($v['redistribute'][$p] ?? false);
+                    $vars["redistribute_{$p}"] = $on ? 'true' : 'false';
+                    if ($action === 'instance_edit') {
+                        $type   = (string) ($v['metric_type'][$p] ?? 'Default');
+                        $metric = $v['metric'][$p] ?? null;
+                        if (!$on && ($type !== 'Default' || ($metric !== null && $metric !== ''))) {
+                            return $this->error("Enable Redistribute " . strtoupper($p) . " before setting its metric", null);
+                        }
+                        $vars["redistribute_{$p}_metric_type"] = $type;
+                        $vars["redistribute_{$p}_metric"]      = $metric === null ? '' : (string) (int) $metric;
+                    }
+                }
+
+                if ($action === 'instance_set') {
+                    // New instance: router-id only when given; empty values are left out.
+                    $vars['router_id'] = $v['router_id'] ?? null;
+                    [$error] = $this->ospf100gRun($hostname, 'instance_set', $vars);
+                } else {
+                    // Edit: "" router_id clears it, [] network_configure removes every binding.
+                    $vars['router_id'] = $v['router_id'] ?? '';
+                    [$error] = $this->ospf100gRun($hostname, 'instance_edit', $vars, true);
+                }
+                $message = $action === 'instance_set' ? "OSPF instance {$id} created" : "OSPF instance {$id} saved";
+                break;
+
+            case 'instance_delete':
+                $v = $request->validate([
+                    'instance_ids'   => 'required|array|min:1|max:64',
+                    'instance_ids.*' => 'integer|min:1|max:65535',
+                ]);
+                $ids = array_values(array_unique(array_map(fn ($i) => (string) (int) $i, $v['instance_ids'])));
+                if ($instances && ($missing = array_diff($ids, $existing))) {
+                    return $this->error('OSPF instance(s) not found: ' . implode(', ', $missing) . ' - press Refresh', null);
+                }
+                [$error] = $this->ospf100gRun($hostname, 'instance_delete', ['instance_ids' => implode(',', $ids)]);
+                $message = 'Deleted OSPF instance(s) ' . implode(', ', $ids);
+                break;
+
+            case 'interface_edit':
+                $v = $request->validate([
+                    'interface'           => ['required', 'string', 'regex:/^(vlan\d{1,4}|loopback\d{1,4}|[a-z]{2}\d+\/\d+\/\d+)$/'],
+                    'instance_id'         => 'required|integer|min:1|max:65535',
+                    'area_id'             => 'required|string|regex:/^\d{1,10}$/',
+                    'cost'                => 'nullable|integer|min:1|max:65535',
+                    'priority'            => 'required|integer|min:0|max:255',
+                    'network'             => 'required|in:Loopback,Broadcast,Point-to-Point,Non-Broadcast,Point-to-Multipoint',
+                    'mtu_ignore'          => 'required|boolean',
+                    'retransmit_interval' => 'required|integer|min:3|max:65535',
+                    'transmit_delay'      => 'required|integer|min:1|max:65535',
+                    'hello_interval'      => 'required|integer|min:1|max:65535',
+                    'dead_interval'       => 'required|integer|min:1|max:65535',
+                    'auth_type'           => 'required|in:No Auth,Simple,MD5',
+                    'md5_keys'            => 'array|max:16',
+                    'md5_keys.*.id'       => 'required|integer|min:1|max:255',
+                    'md5_keys.*.key'      => ['required', 'string', 'max:16', 'regex:/^[\x21-\x7E]+$/'],
+                ]);
+                if ((int) $v['dead_interval'] <= (int) $v['hello_interval']) {
+                    return $this->error('Dead Interval must be greater than Hello Interval', null);
+                }
+                $keys = array_map(fn ($k) => ['id' => (string) (int) $k['id'], 'key' => (string) $k['key']], $v['md5_keys'] ?? []);
+                if ($v['auth_type'] === 'MD5' && !$keys) {
+                    return $this->error('MD5 needs at least one MD5 Auth ID and Key', null);
+                }
+                if (count(array_unique(array_column($keys, 'id'))) !== count($keys)) {
+                    return $this->error('Each MD5 Auth ID can be used only once', null);
+                }
+                $current = collect($interfaces)->firstWhere('interface', $v['interface']);
+                if ($interfaces && !$current) {
+                    return $this->error("{$v['interface']} is not an OSPF interface - press Refresh", null);
+                }
+
+                $vars = [
+                    'interface'           => $v['interface'],
+                    'instance_id'         => (string) (int) $v['instance_id'],
+                    'area_id'             => (string) $v['area_id'],
+                    'cost'                => ($v['cost'] ?? null) === null ? '' : (string) (int) $v['cost'],
+                    'priority'            => (string) (int) $v['priority'],
+                    'network'             => strtolower($v['network']),
+                    'mtu_ignore'          => $v['mtu_ignore'] ? 'true' : 'false',
+                    'retransmit_interval' => (string) (int) $v['retransmit_interval'],
+                    'transmit_delay'      => (string) (int) $v['transmit_delay'],
+                    'hello_interval'      => (string) (int) $v['hello_interval'],
+                    'dead_interval'       => (string) (int) $v['dead_interval'],
+                    'auth_type'           => $v['auth_type'],
+                    'md5_keys'            => $v['auth_type'] === 'MD5' ? $keys : [],
+                ];
+                [$error] = $this->ospf100gRun($hostname, 'interface_edit', $vars, true);
+                $message = "OSPF settings for {$v['interface']} saved";
+                break;
+
+            default:
+                return $this->error('Unknown action', null);
+        }
+
+        if ($error) {
+            return $error;
+        }
+
+        // Re-read what the change touches so the page shows the switch's state.
+        $fresh = [];
+        foreach (['instances', 'interfaces'] as $section) {
+            [$readError, $result] = $this->ospf100gRun($hostname, $section);
+            $fresh[$section] = $readError ? null : $this->formatOspf100g($section, $result);
+        }
+
+        return $this->success([
+            'message'    => in_array(null, $fresh, true) ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'instances'  => $fresh['instances'],
+            'interfaces' => $fresh['interfaces'],
+            'candidates' => $this->ospf100gCandidates($hostname, $fresh['interfaces'] ?? $interfaces),
+        ]);
+    }
+
     /* ------------------ DHCP SNOOPING (100G switches) ------------------- */
 
     // playbooks/dhcp_snooping/switchv1alphabridge/100g/<path>.yml -> output/<ip>_<basename>.yml
