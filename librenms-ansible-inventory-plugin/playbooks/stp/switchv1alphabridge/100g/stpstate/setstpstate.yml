@@ -1,0 +1,1249 @@
+# ============================================================================
+# File        : setstpstate.yml
+# Feature     : STP State - Local STP Config - SET
+#               (Web UI: STP Config -> STP State -> Local STP Config)
+#
+# UI fields:
+#   Protocol Type      -> protocol_type      (Disable | STP | RSTP | MSTP | PVST)
+#                                            REQUIRED
+#   BPDU Terminal      -> bpdu_terminal      (Enable | Disable)
+#   Loop Guard         -> loop_guard         (Enable | Disable)
+#
+#   RSTP only:
+#   Priority           -> priority           (0-61440, step 4096)
+#   Hello Time(1-10)s  -> hello_time         (1-10)
+#   Max Age(6-40)s     -> max_age            (6-40)
+#   Forward Delay(4-30)-> forward_delay      (4-30)
+#
+#   MSTP only:
+#   MST Compatible     -> mst_compatible     (Enable | Disable)
+#                                            REQUIRED when protocol_type=MSTP
+#
+# Commands (global config mode):
+#
+#   Protocol Type:
+#     Disable -> no spanning-tree
+#     STP     -> spanning-tree mode sstp
+#     RSTP    -> spanning-tree mode rstp
+#     MSTP    -> spanning-tree mode mstp
+#     PVST    -> spanning-tree mode pvst
+#
+#   RSTP:
+#     spanning-tree rstp priority <n>
+#     spanning-tree rstp hello-time <n>
+#     spanning-tree rstp max-age <n>
+#     spanning-tree rstp forward-time <n>
+#
+#   MSTP:
+#     Enable  -> spanning-tree mstp mst-compatible
+#     Disable -> no spanning-tree mstp mst-compatible
+#
+#   BPDU Terminal (all protocol types):
+#     Enable  -> spanning-tree bpdu-terminal
+#     Disable -> no spanning-tree bpdu-terminal
+#
+#   Loop Guard (all protocol types):
+#     Enable  -> spanning-tree loopguard default
+#     Disable -> no spanning-tree loopguard default
+#
+# Every command is a variable in "vars" so it can be corrected without
+# touching the script. "{value}" is replaced with the parameter value.
+#
+# Usage:
+#   ansible-playbook -i hosts/<ip>.yml \
+#     playbooks/stp/switchv1alphabridge/100g/stpstate/setstpstate.yml \
+#     -e "protocol_type=RSTP priority=8192 max_age=34 forward_delay=25 bpdu_terminal=Enable loop_guard=Enable"
+#
+#   ansible-playbook -i hosts/<ip>.yml \
+#     playbooks/stp/switchv1alphabridge/100g/stpstate/setstpstate.yml \
+#     -e "protocol_type=Disable bpdu_terminal=Enable loop_guard=Enable"
+#
+#     ansible-playbook -i hosts/<ip>.yml playbooks/stp/switchv1alphabridge/100g/stpstate/setstpstate.yml -e "protocol_type=STP bpdu_terminal=Enable loop_guard=Enable"
+#
+#     ansible-playbook -i hosts/<ip>.yml playbooks/stp/switchv1alphabridge/100g/stpstate/setstpstate.yml -e "protocol_type=MSTP mst_compatible=Disable bpdu_terminal=Disable loop_guard=disable"
+#
+#     ansible-playbook -i hosts/<ip>.yml playbooks/stp/switchv1alphabridge/100g/stpstate/setstpstate.yml -e "protocol_type=PVST bpdu_terminal=Enable loop_guard=Enable"
+#
+# Output file (<ip>_stp_state.yml):
+#   device_ip: 192.168.200.135
+#   message: SUCCESS
+#
+# ============================================================================
+
+- name: STP State Configuration - SET
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+
+    # ------------------------------------------------------------------------
+    # Paths
+    # ------------------------------------------------------------------------
+
+    # playbooks/stp/switchv1alphabridge/100g/<dir>/ -> plugin root
+    project_root: "{{ playbook_dir }}/../../../../.."
+
+    output_dir: "{{ project_root }}/output"
+    temp_dir: "{{ project_root }}/tmp"
+
+    python_bin: "{{ project_root }}/bin/python3"
+
+    script_path: "{{ temp_dir }}/set_stp_state_{{ inventory_hostname }}.py"
+
+    output_file: "{{ output_dir }}/{{ ansible_host }}_stp_state.yml"
+
+
+    # ------------------------------------------------------------------------
+    # Parameters
+    #
+    # NOTE: p_* names are used so a variable never references itself
+    #       (x: "{{ x | default(...) }}" gives "recursive loop detected").
+    # ------------------------------------------------------------------------
+
+    p_protocol_type: "{{ protocol_type | default('') | string | trim }}"
+
+    p_priority: "{{ priority | default('') | string | trim }}"
+
+    p_hello_time: "{{ hello_time | default('') | string | trim }}"
+
+    p_max_age: "{{ max_age | default('') | string | trim }}"
+
+    p_forward_delay: "{{ forward_delay | default('') | string | trim }}"
+
+    p_mst_compatible: "{{ mst_compatible | default('') | string | trim }}"
+
+    p_bpdu_terminal: "{{ bpdu_terminal | default('') | string | trim }}"
+
+    p_loop_guard: "{{ loop_guard | default('') | string | trim }}"
+
+
+    # ------------------------------------------------------------------------
+    # Device commands (global config mode) - change here if the CLI differs
+    # ------------------------------------------------------------------------
+
+    cmd_protocol_disable: "no spanning-tree"
+    cmd_protocol_stp: "spanning-tree mode sstp"
+    cmd_protocol_rstp: "spanning-tree mode rstp"
+    cmd_protocol_mstp: "spanning-tree mode mstp"
+    cmd_protocol_pvst: "spanning-tree mode pvst"
+
+    cmd_rstp_priority: "spanning-tree rstp priority {value}"
+    cmd_rstp_hello_time: "spanning-tree rstp hello-time {value}"
+    cmd_rstp_max_age: "spanning-tree rstp max-age {value}"
+    cmd_rstp_forward_delay: "spanning-tree rstp forward-time {value}"
+
+    cmd_mst_compatible_enable: "spanning-tree mstp mst-compatible"
+    cmd_mst_compatible_disable: "no spanning-tree mstp mst-compatible"
+
+    cmd_bpdu_terminal_enable: "spanning-tree bpdu-terminal"
+    cmd_bpdu_terminal_disable: "no spanning-tree bpdu-terminal"
+
+    cmd_loop_guard_enable: "spanning-tree loopguard default"
+    cmd_loop_guard_disable: "no spanning-tree loopguard default"
+
+
+  tasks:
+
+    # ========================================================================
+    # At least one parameter
+    # ========================================================================
+
+    - name: Validate at least one parameter is supplied
+      ansible.builtin.assert:
+        that:
+          - >
+            (p_protocol_type ~ p_priority ~ p_hello_time ~ p_max_age
+             ~ p_forward_delay ~ p_mst_compatible ~ p_bpdu_terminal
+             ~ p_loop_guard) | length > 0
+        fail_msg: >
+          Supply at least one of: protocol_type, priority, hello_time,
+          max_age, forward_delay, mst_compatible, bpdu_terminal, loop_guard.
+
+
+    # ========================================================================
+    # Validate protocol type
+    # ========================================================================
+
+    - name: Validate protocol type
+      ansible.builtin.assert:
+        that:
+          - p_protocol_type | length > 0
+          - p_protocol_type | lower in ['disable', 'stp', 'rstp', 'mstp', 'pvst']
+        fail_msg: >
+          protocol_type is required and must be Disable, STP, RSTP, MSTP or PVST.
+
+
+    # ========================================================================
+    # RSTP-only parameters
+    # ========================================================================
+
+    - name: Validate RSTP parameters are used with RSTP
+      ansible.builtin.assert:
+        that:
+          - p_protocol_type | lower == 'rstp'
+        fail_msg: >
+          priority, hello_time, max_age and forward_delay can only be set
+          with protocol_type=RSTP (got {{ p_protocol_type }}).
+      when: >
+        (p_priority ~ p_hello_time ~ p_max_age ~ p_forward_delay) | length > 0
+
+
+    - name: Validate priority
+      ansible.builtin.assert:
+        that:
+          - p_priority is match('^[0-9]+$')
+          - (p_priority | int) >= 0
+          - (p_priority | int) <= 61440
+          - (p_priority | int) % 4096 == 0
+        fail_msg: >
+          priority must be 0-61440 in steps of 4096
+          (0, 4096, 8192, 12288, ... 61440).
+      when: p_priority | length > 0
+
+
+    - name: Validate hello time
+      ansible.builtin.assert:
+        that:
+          - p_hello_time is match('^[0-9]+$')
+          - (p_hello_time | int) >= 1
+          - (p_hello_time | int) <= 10
+        fail_msg: >
+          hello_time must be between 1 and 10.
+      when: p_hello_time | length > 0
+
+
+    - name: Validate max age
+      ansible.builtin.assert:
+        that:
+          - p_max_age is match('^[0-9]+$')
+          - (p_max_age | int) >= 6
+          - (p_max_age | int) <= 40
+        fail_msg: >
+          max_age must be between 6 and 40.
+      when: p_max_age | length > 0
+
+
+    - name: Validate forward delay
+      ansible.builtin.assert:
+        that:
+          - p_forward_delay is match('^[0-9]+$')
+          - (p_forward_delay | int) >= 4
+          - (p_forward_delay | int) <= 30
+        fail_msg: >
+          forward_delay must be between 4 and 30.
+      when: p_forward_delay | length > 0
+
+
+    - name: Validate max age / forward delay relationship
+      ansible.builtin.assert:
+        that:
+          - (p_max_age | int) <= 2 * ((p_forward_delay | int) - 1)
+        fail_msg: >
+          max_age must be <= 2 x (forward_delay - 1).
+          Got max_age={{ p_max_age }}, forward_delay={{ p_forward_delay }}.
+      when:
+        - p_max_age | length > 0
+        - p_forward_delay | length > 0
+
+
+    - name: Validate max age / hello time relationship
+      ansible.builtin.assert:
+        that:
+          - (p_max_age | int) >= 2 * ((p_hello_time | int) + 1)
+        fail_msg: >
+          max_age must be >= 2 x (hello_time + 1).
+          Got max_age={{ p_max_age }}, hello_time={{ p_hello_time }}.
+      when:
+        - p_max_age | length > 0
+        - p_hello_time | length > 0
+
+
+    # ========================================================================
+    # MSTP-only parameter
+    # ========================================================================
+
+    - name: Validate MST compatible is supplied for MSTP
+      ansible.builtin.assert:
+        that:
+          - p_mst_compatible | length > 0
+        fail_msg: >
+          mst_compatible is required when protocol_type=MSTP
+          (mst_compatible=Enable or mst_compatible=Disable).
+      when: p_protocol_type | lower == 'mstp'
+
+
+    - name: Validate MST compatible
+      ansible.builtin.assert:
+        that:
+          - p_mst_compatible | lower in ['enable', 'disable']
+          - p_protocol_type | lower == 'mstp'
+        fail_msg: >
+          mst_compatible must be Enable or Disable and can only be set
+          with protocol_type=MSTP.
+      when: p_mst_compatible | length > 0
+
+
+    # ========================================================================
+    # Validate Enable / Disable values
+    # ========================================================================
+
+    - name: Validate BPDU terminal / loop guard
+      ansible.builtin.assert:
+        that:
+          - item.value | lower in ['enable', 'disable']
+        fail_msg: >
+          {{ item.name }} must be Enable or Disable.
+      loop:
+        - { name: bpdu_terminal, value: "{{ p_bpdu_terminal }}" }
+        - { name: loop_guard, value: "{{ p_loop_guard }}" }
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.value | length > 0
+
+
+    # ========================================================================
+    # Create output directory
+    # ========================================================================
+
+    - name: Create output directory
+      ansible.builtin.file:
+        path: "{{ output_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Create temporary directory
+    # ========================================================================
+
+    - name: Create temporary directory
+      ansible.builtin.file:
+        path: "{{ temp_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Remove old output
+    # ========================================================================
+
+    - name: Remove previous output
+      ansible.builtin.file:
+        path: "{{ output_file }}"
+        state: absent
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Create Python script
+    # ========================================================================
+
+    - name: Create STP State SET Python script
+      ansible.builtin.copy:
+        dest: "{{ script_path }}"
+        mode: "0700"
+        content: |
+          import paramiko
+          import time
+          import re
+          import yaml
+          import sys
+
+
+          # ==================================================================
+          # DEVICE INFORMATION
+          # ==================================================================
+
+          HOST = {{ ansible_host | to_json }}
+          USERNAME = {{ ansible_user | default('') | to_json }}
+          PASSWORD = {{ ansible_password | default('') | to_json }}
+
+          OUTPUT_FILE = {{ output_file | to_json }}
+
+
+          # ==================================================================
+          # PARAMETERS
+          # ==================================================================
+
+          PROTOCOL_TYPE = {{ p_protocol_type | lower | to_json }}
+
+          PRIORITY = {{ p_priority | to_json }}
+
+          HELLO_TIME = {{ p_hello_time | to_json }}
+
+          MAX_AGE = {{ p_max_age | to_json }}
+
+          FORWARD_DELAY = {{ p_forward_delay | to_json }}
+
+          MST_COMPATIBLE = {{ p_mst_compatible | lower | to_json }}
+
+          BPDU_TERMINAL = {{ p_bpdu_terminal | lower | to_json }}
+
+          LOOP_GUARD = {{ p_loop_guard | lower | to_json }}
+
+
+          # ==================================================================
+          # COMMANDS
+          # ==================================================================
+
+          PROTOCOL_COMMANDS = {
+              "disable": {{ cmd_protocol_disable | to_json }},
+              "stp": {{ cmd_protocol_stp | to_json }},
+              "rstp": {{ cmd_protocol_rstp | to_json }},
+              "mstp": {{ cmd_protocol_mstp | to_json }},
+              "pvst": {{ cmd_protocol_pvst | to_json }}
+          }
+
+          CMD_RSTP_PRIORITY = {{ cmd_rstp_priority | to_json }}
+          CMD_RSTP_HELLO_TIME = {{ cmd_rstp_hello_time | to_json }}
+          CMD_RSTP_MAX_AGE = {{ cmd_rstp_max_age | to_json }}
+          CMD_RSTP_FORWARD_DELAY = {{ cmd_rstp_forward_delay | to_json }}
+
+          TOGGLE_COMMANDS = {
+              "mst_compatible": {
+                  "enable": {{ cmd_mst_compatible_enable | to_json }},
+                  "disable": {{ cmd_mst_compatible_disable | to_json }}
+              },
+              "bpdu_terminal": {
+                  "enable": {{ cmd_bpdu_terminal_enable | to_json }},
+                  "disable": {{ cmd_bpdu_terminal_disable | to_json }}
+              },
+              "loop_guard": {
+                  "enable": {{ cmd_loop_guard_enable | to_json }},
+                  "disable": {{ cmd_loop_guard_disable | to_json }}
+              }
+          }
+
+
+          # ==================================================================
+          # ERROR PATTERNS
+          # ==================================================================
+
+          ERROR_PATTERNS = [
+
+              "unknown command",
+
+              "invalid command",
+
+              "invalid input",
+
+              "invalid syntax",
+
+              "syntax error",
+
+              "command incomplete",
+
+              "incomplete command",
+
+              "too many parameters",
+
+
+              "bad parameter",
+
+              "ambiguous command",
+
+              "%error:",
+
+              "%error "
+
+          ]
+
+
+          # ==================================================================
+          # PROMPT
+          #   Switch>   Switch#   Switch(config)#   AS300/56/XC(config)#
+          # ==================================================================
+
+          PROMPT_RE = re.compile(r"[\w.\-/]+(\([\w./\-]+\))?[#>]\s*$")
+
+
+          # ==================================================================
+          # CHECK ERROR
+          # ==================================================================
+
+          def has_cli_error(output):
+
+              text = output.lower()
+
+              for pattern in ERROR_PATTERNS:
+
+                  if pattern in text:
+
+                      return True
+
+              return False
+
+
+          # ==================================================================
+          # PAGER / CLEAN OUTPUT
+          # ==================================================================
+
+          ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+          PAGER_PATTERNS = [
+
+              "--more--",
+
+              "-- more --",
+
+              "more:",
+
+              "press enter",
+
+              "press any key",
+
+              "other key",
+
+              "q to quit"
+          ]
+
+          PAGER_RE = re.compile(
+
+              r"-+\s*more\s*-+"
+              r"|more:"
+              r"|\.*\s*press\s.*?(\.{2,}|$)",
+
+              re.IGNORECASE
+          )
+
+
+          def has_pager(text):
+
+              text = text.lower()
+
+              for pattern in PAGER_PATTERNS:
+
+                  if pattern in text:
+
+                      return True
+
+              return False
+
+
+          def clean_output(text):
+
+              text = ANSI_RE.sub("", text)
+
+
+              # --------------------------------------------------------------
+              # Backspaces
+              # --------------------------------------------------------------
+
+              chars = []
+
+              for ch in text:
+
+                  if ch == "\x08":
+
+                      if chars and chars[-1] != "\n":
+
+                          chars.pop()
+
+                  else:
+
+                      chars.append(ch)
+
+              text = "".join(chars)
+
+
+              # --------------------------------------------------------------
+              # Carriage returns: keep what is finally visible on each line
+              # --------------------------------------------------------------
+
+              text = text.replace("\r\n", "\n")
+
+              lines = []
+
+              for line in text.split("\n"):
+
+                  parts = [
+                      x for x in line.split("\r")
+                      if x.strip()
+                  ]
+
+                  line = parts[-1] if parts else ""
+
+                  line = PAGER_RE.sub("", line)
+
+                  lines.append(line.rstrip())
+
+              return "\n".join(lines)
+
+
+          # ==================================================================
+          # READ SHELL
+          # ==================================================================
+
+          def read_shell(
+              shell,
+              quiet_time=1.0,
+              timeout=15
+          ):
+
+              buffer = ""
+
+              start_time = time.time()
+
+              last_data_time = time.time()
+
+              while time.time() - start_time < timeout:
+
+                  if shell.recv_ready():
+
+                      data = shell.recv(
+                          65535
+                      ).decode(
+                          errors="ignore"
+                      )
+
+                      buffer += data
+
+                      last_data_time = time.time()
+
+                  else:
+
+                      if (
+                          buffer
+                          and
+                          time.time() - last_data_time >= quiet_time
+                      ):
+
+                          break
+
+                      time.sleep(0.1)
+
+              return buffer
+
+
+          # ==================================================================
+          # CLEAR RECEIVE BUFFER
+          # ==================================================================
+
+          def clear_buffer(shell):
+
+              time.sleep(0.1)
+
+              while shell.recv_ready():
+
+                  shell.recv(65535)
+
+                  time.sleep(0.05)
+
+
+          # ==================================================================
+          # SEND COMMAND
+          #
+          # Returns when the prompt is back (and no more data arrives for
+          # prompt_wait seconds), or after quiet_time without data.
+          # ==================================================================
+
+          def send_command(
+              shell,
+              command,
+              quiet_time=1.0,
+              timeout=20,
+              prompt_wait=0.2
+          ):
+
+              clear_buffer(shell)
+
+              shell.send(
+                  command + "\n"
+              )
+
+              output = ""
+
+              answered = 0
+
+              start_time = time.time()
+
+              last_data_time = time.time()
+
+              while time.time() - start_time < timeout:
+
+                  if shell.recv_ready():
+
+                      data = shell.recv(
+                          65535
+                      ).decode(
+                          errors="ignore"
+                      )
+
+                      output += data
+
+                      last_data_time = time.time()
+
+                      # ------------------------------------------------------
+                      # Pagination
+                      # ------------------------------------------------------
+
+                      if has_pager(
+                          output[answered:]
+                      ):
+
+                          shell.send(" ")
+
+                          answered = len(output)
+
+                  else:
+
+                      idle = time.time() - last_data_time
+
+                      if output:
+
+                          last_line = clean_output(
+                              output
+                          ).rstrip("\n").split("\n")[-1].strip()
+
+                          if (
+                              PROMPT_RE.search(last_line)
+                              and
+                              idle >= prompt_wait
+                          ):
+
+                              break
+
+                          if idle >= quiet_time:
+
+                              break
+
+                      time.sleep(0.05)
+
+              return output
+
+
+          # ==================================================================
+          # BUILD COMMANDS
+          #
+          # Order:
+          #   1. Protocol type (mode / no spanning-tree)
+          #   2. RSTP values   (forward-time before max-age, hello last,
+          #                     so each step stays inside the timer rule)
+          #   3. MSTP mst-compatible
+          #   4. BPDU terminal, loop guard
+          # ==================================================================
+
+          def build_commands():
+
+              commands = []
+
+
+              # --------------------------------------------------------------
+              # Protocol Type
+              # --------------------------------------------------------------
+
+              if PROTOCOL_TYPE:
+
+                  commands.append(
+                      PROTOCOL_COMMANDS[PROTOCOL_TYPE]
+                  )
+
+
+              # --------------------------------------------------------------
+              # RSTP values
+              # --------------------------------------------------------------
+
+              for template, value in [
+
+                  (CMD_RSTP_PRIORITY, PRIORITY),
+
+                  (CMD_RSTP_FORWARD_DELAY, FORWARD_DELAY),
+
+                  (CMD_RSTP_MAX_AGE, MAX_AGE),
+
+                  (CMD_RSTP_HELLO_TIME, HELLO_TIME)
+              ]:
+
+                  if value:
+
+                      commands.append(
+                          template.replace("{value}", value)
+                      )
+
+
+              # --------------------------------------------------------------
+              # Enable / Disable features
+              # --------------------------------------------------------------
+
+              for name, value in [
+
+                  ("mst_compatible", MST_COMPATIBLE),
+
+                  ("bpdu_terminal", BPDU_TERMINAL),
+
+                  ("loop_guard", LOOP_GUARD)
+              ]:
+
+                  if value:
+
+                      commands.append(
+                          TOGGLE_COMMANDS[name][value]
+                      )
+
+
+              return commands
+
+
+          # ==================================================================
+          # WRITE OUTPUT
+          #
+          # Only device_ip and message (plus reason when FAILED).
+          # ==================================================================
+
+          # ==================================================================
+          # LEAVE CONFIG MODE
+          #   The 100G CLI has no "end" (Unknown command): leave one level at a
+          #   time with "exit" while the prompt is (config...)#, then make sure
+          #   we are at the privileged "#" prompt ("write" is unknown at ">").
+          # ==================================================================
+
+          def read_prompt(shell):
+
+              out = send_command(
+                  shell,
+                  "",
+                  quiet_time=1,
+                  timeout=10
+              )
+
+              lines = [
+                  x.strip()
+                  for x in clean_output(out).splitlines()
+                  if x.strip()
+              ]
+
+              return lines[-1] if lines else ""
+
+
+          def leave_config(shell):
+
+              prompt = read_prompt(shell)
+
+              for _ in range(5):
+
+                  if "(config" not in prompt.lower():
+
+                      break
+
+                  send_command(
+                      shell,
+                      "exit",
+                      quiet_time=1,
+                      timeout=10
+                  )
+
+                  prompt = read_prompt(shell)
+
+              if prompt.endswith(">"):
+
+                  send_command(
+                      shell,
+                      "enable",
+                      quiet_time=1,
+                      timeout=10
+                  )
+
+                  prompt = read_prompt(shell)
+
+              if "(config" in prompt.lower() or prompt.endswith(">"):
+
+                  raise Exception(
+                      "Could not leave configuration mode (prompt: "
+                      + prompt
+                      + ")"
+                  )
+
+              return prompt
+
+
+          def write_output(
+              message,
+              reason=None
+          ):
+
+              result = {
+
+                  "device_ip": HOST,
+
+                  "message": message
+              }
+
+
+              if reason:
+
+                  result["reason"] = reason
+
+
+              with open(
+                  OUTPUT_FILE,
+                  "w"
+              ) as file:
+
+                  yaml.safe_dump(
+                      result,
+                      file,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+
+
+              return result
+
+
+          # ==================================================================
+          # MAIN
+          # ==================================================================
+
+          client = None
+
+
+          try:
+
+              # ==============================================================
+              # BUILD COMMANDS
+              # ==============================================================
+
+              commands = build_commands()
+
+
+              if not commands:
+
+                  raise Exception(
+                      "No STP parameter supplied"
+                  )
+
+
+              # ==============================================================
+              # CONNECT
+              # ==============================================================
+
+              client = paramiko.SSHClient()
+
+              client.set_missing_host_key_policy(
+                  paramiko.AutoAddPolicy()
+              )
+
+              client.connect(
+
+                  hostname=HOST,
+
+                  username=USERNAME,
+
+                  password=PASSWORD,
+
+                  look_for_keys=False,
+
+                  allow_agent=False,
+
+                  timeout=20,
+
+                  banner_timeout=20,
+
+                  auth_timeout=20
+              )
+
+
+              # ==============================================================
+              # OPEN SHELL
+              # ==============================================================
+
+              shell = client.invoke_shell(
+
+                  term="vt100",
+
+                  width=200,
+
+                  height=1000
+              )
+
+              time.sleep(1)
+
+              clear_buffer(shell)
+
+
+              # ==============================================================
+              # GET CURRENT PROMPT
+              # ==============================================================
+
+              shell.send("\n")
+
+              prompt_output = read_shell(
+                  shell,
+                  quiet_time=1,
+                  timeout=10
+              )
+
+
+              prompt_lines = [
+                  x.strip()
+                  for x in clean_output(prompt_output).splitlines()
+                  if x.strip()
+              ]
+
+
+              current_prompt = ""
+
+              if prompt_lines:
+
+                  current_prompt = prompt_lines[-1]
+
+
+              # ==============================================================
+              # ENABLE MODE
+              # ==============================================================
+
+              if current_prompt.endswith(">"):
+
+                  enable_output = send_command(
+
+                      shell,
+
+                      "enable",
+
+                      quiet_time=1,
+
+                      timeout=10
+                  )
+
+                  if has_cli_error(
+                      enable_output
+                  ):
+
+                      raise Exception(
+                          "Unable to enter enable mode"
+                      )
+
+                  shell.send("\n")
+
+                  prompt_output = read_shell(
+                      shell,
+                      quiet_time=1,
+                      timeout=5
+                  )
+
+                  prompt_lines = [
+                      x.strip()
+                      for x in clean_output(prompt_output).splitlines()
+                      if x.strip()
+                  ]
+
+                  current_prompt = (
+                      prompt_lines[-1] if prompt_lines else ""
+                  )
+
+
+              # ==============================================================
+              # ENTER GLOBAL CONFIG MODE
+              #   Switch#                 -> config
+              #   Switch(config-xxx)#     -> exit back to (config)#
+              #   Switch(config)#         -> nothing
+              # ==============================================================
+
+              prompt_lower = current_prompt.lower()
+
+
+              if "(config-" in prompt_lower:
+
+                  send_command(
+
+                      shell,
+
+                      "exit",
+
+                      quiet_time=1,
+
+                      timeout=10
+                  )
+
+              elif "(config" not in prompt_lower:
+
+                  config_output = send_command(
+
+                      shell,
+
+                      "config",
+
+                      quiet_time=1,
+
+                      timeout=10
+                  )
+
+
+                  if has_cli_error(
+                      config_output
+                  ):
+
+                      raise Exception(
+                          "Unable to enter configuration mode"
+                          + "\n"
+                          + clean_output(config_output).strip()
+                      )
+
+
+              # ==============================================================
+              # EXECUTE COMMANDS (stop at the first failure)
+              # ==============================================================
+
+              for command in commands:
+
+                  command_output = send_command(
+
+                      shell,
+
+                      command,
+
+                      quiet_time=1,
+
+                      timeout=20
+                  )
+
+
+                  if has_cli_error(
+                      command_output
+                  ):
+
+                      raise Exception(
+
+                          "Command failed: "
+                          + command
+                          + " -> "
+                          + clean_output(command_output).strip()
+                      )
+
+
+              # ==============================================================
+              # EXIT CONFIG MODE
+              # ==============================================================
+
+              leave_config(shell)
+
+
+              # ==============================================================
+              # SAVE (write) - without it the change is lost on reboot
+              # ==============================================================
+
+              write_out = send_command(
+
+                  shell,
+
+                  "write",
+
+                  quiet_time=2,
+
+                  timeout=45
+              )
+
+              if has_cli_error(
+                  write_out
+              ):
+
+                  raise Exception(
+                      "Command failed: write -> "
+                      + clean_output(write_out).strip()
+                  )
+
+
+              client.close()
+
+
+              # ==============================================================
+              # SUCCESS
+              # ==============================================================
+
+              result = write_output(
+                  "SUCCESS"
+              )
+
+
+              print(
+                  yaml.safe_dump(
+                      result,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+              )
+
+
+              sys.exit(0)
+
+
+          except Exception as exc:
+
+              try:
+
+                  if client:
+
+                      client.close()
+
+              except Exception:
+
+                  pass
+
+
+              # ==============================================================
+              # FAILED
+              # ==============================================================
+
+              result = write_output(
+
+                  "FAILED",
+
+                  str(exc)
+              )
+
+
+              print(
+                  yaml.safe_dump(
+                      result,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+              )
+
+
+              sys.exit(1)
+
+
+    # ========================================================================
+    # Execute Python script
+    # ========================================================================
+
+    - name: Run STP State Configuration SET
+      ansible.builtin.command: >
+        {{ python_bin }} {{ script_path }}
+      delegate_to: localhost
+      register: stp_state_set_result
+      changed_when: stp_state_set_result.rc == 0
+      failed_when: false
+
+
+    # ========================================================================
+    # Remove Python script (it contains the device password)
+    # ========================================================================
+
+    - name: Remove STP State SET Python script
+      ansible.builtin.file:
+        path: "{{ script_path }}"
+        state: absent
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Display result
+    # ========================================================================
+
+    - name: Display STP State Configuration result
+      ansible.builtin.debug:
+        msg: "{{ stp_state_set_result.stdout }}"
+
+
+    # ========================================================================
+    # Fail the host if the script failed
+    # ========================================================================
+
+    - name: Fail if STP State Configuration SET failed
+      ansible.builtin.fail:
+        msg: "{{ stp_state_set_result.stdout | default('') }} {{ stp_state_set_result.stderr | default('') }}"
+      when: stp_state_set_result.rc != 0

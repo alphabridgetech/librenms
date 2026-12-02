@@ -39,10 +39,15 @@
         $daysSub = $daysLeft >= 365 ? 'about ' . floor($daysLeft / 365) . ' years' : 'days remaining';
     }
 
+    // limits only count from a licence the limits check accepted
+    $limitsOn = ($usage['status'] ?? null) === 'valid';
+    $limitText = fn ($v, $none = 'no limit') => ! $limitsOn ? 'not checked' : ($v ?? $none);
+
     $tiles = [
         ['label' => 'Status', 'value' => $status['label'], 'sub' => $product, 'icon' => $status['icon'], 'class' => $status['class']],
         ['label' => 'Days left', 'value' => $daysValue, 'sub' => $daysSub, 'icon' => 'fa-hourglass-half', 'class' => $daysLeft !== null && $daysLeft <= 30 ? $status['class'] : 'lic-blue'],
-        ['label' => 'Max users', 'value' => $maxUsers, 'sub' => 'user limit', 'icon' => 'fa-users', 'class' => 'lic-purple'],
+        ['label' => 'Users', 'value' => $usage['users']['used'] . ' / ' . ($limitsOn ? ($usage['users']['limit'] ?? '∞') : '?'), 'sub' => ! $limitsOn ? 'limits not checked' : ($usage['users']['limit'] === null ? 'no user limit' : 'in use / allowed'), 'icon' => 'fa-users', 'class' => $usage['users']['limit'] !== null && $usage['users']['used'] >= $usage['users']['limit'] ? 'lic-warn' : 'lic-purple'],
+        ['label' => 'Switches', 'value' => $usage['devices']['used'] . ' / ' . ($limitsOn ? ($usage['devices']['limit'] ?? '∞') : '?'), 'sub' => ! $limitsOn ? 'limits not checked' : ($usage['devices']['limit'] === null ? 'no switch limit' : 'in use / allowed'), 'icon' => 'fa-sitemap', 'class' => $usage['devices']['limit'] !== null && $usage['devices']['used'] >= $usage['devices']['limit'] ? 'lic-warn' : 'lic-blue'],
         ['label' => 'Expiry', 'value' => $expiryLabel, 'sub' => 'valid until', 'icon' => 'fa-calendar', 'class' => 'lic-teal'],
     ];
 
@@ -90,6 +95,49 @@
                 <div class="lic-tile-sub">{{ $t['sub'] }}</div>
             </div>
         @endforeach
+    </div>
+
+    {{-- Limits (App\Services\LicenceLimits) --}}
+    <div class="lic-card lic-limits">
+        <div class="lic-card-head"><i class="fa fa-tachometer"></i> Limits</div>
+        @if ($usage['status'] !== 'valid')
+            <div class="alert alert-warning lic-alert">
+                <i class="fa fa-exclamation-triangle"></i> {{ $usage['message'] }}
+                New users and switches can't be added until a valid licence is uploaded. Existing ones keep working.
+            </div>
+        @else
+            @if ($usage['can_add_user'])
+                <div class="alert alert-warning lic-alert"><i class="fa fa-users"></i> {{ $usage['can_add_user'] }}</div>
+            @endif
+            @if ($usage['can_add_device'])
+                <div class="alert alert-warning lic-alert"><i class="fa fa-sitemap"></i> {{ $usage['can_add_device'] }}</div>
+            @endif
+        @endif
+        <table class="lic-table">
+            <tr><th>Users</th><td>{{ $usage['users']['used'] }} / {{ $limitText($usage['users']['limit']) }}</td></tr>
+            <tr><th>Switches (all models)</th><td>{{ $usage['devices']['used'] }} / {{ $limitText($usage['devices']['limit']) }}</td></tr>
+            @forelse ($usage['models'] as $model => $m)
+                <tr>
+                    <th><code>{{ $model }}</code></th>
+                    <td>{{ $m['used'] }} / {{ $m['limit'] }}
+                        @if ($m['used'] >= $m['limit']) <span class="label label-warning">full</span> @endif
+                    </td>
+                </tr>
+            @empty
+                <tr><th>Per model</th><td>{{ $limitText(null, 'any model') }}</td></tr>
+            @endforelse
+        </table>
+        @if ($usage['blocked'])
+            <div class="lic-blocked-head"><i class="fa fa-ban"></i> Disabled by the licence ({{ count($usage['blocked']) }})</div>
+            <table class="lic-table">
+                @foreach ($usage['blocked'] as $b)
+                    <tr>
+                        <th><a href="{{ url('device/' . $b['device_id']) }}">{{ $b['display'] }}</a><br><small>{{ $b['model'] }}</small></th>
+                        <td>{{ $b['reason'] }}</td>
+                    </tr>
+                @endforeach
+            </table>
+        @endif
     </div>
 
     <div class="lic-columns">
@@ -158,7 +206,10 @@
 
 @push('styles')
 <style>
-    .lic-page {
+.lic-limits { margin-bottom: 20px; }
+    .lic-limits .lic-alert { margin: 10px 16px; }
+    .lic-blocked-head { padding: 10px 16px 4px; font-weight: 600; color: var(--lic-bad); }
+        .lic-page {
         --lic-bg: #ffffff;
         --lic-border: #e3e7ed;
         --lic-text: #1f2933;
@@ -200,7 +251,7 @@
     /* Tiles */
     .lic-tiles {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
         gap: 16px;
         margin-bottom: 20px;
     }

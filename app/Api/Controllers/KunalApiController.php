@@ -8027,6 +8027,342 @@ public function getvlan($hostname)
         ]);
     }
 
+    /* ---------------------- STP (100G switches) ------------------------- */
+
+    // playbooks/stp/switchv1alphabridge/100g/<path>.yml => output file suffix
+    // (these playbooks write message: SUCCESS|FAILED + reason, not status:)
+    private const STP100G = [
+        'state'     => ['stpstate/getstpstate', 'get_stp_state'],
+        'state_set' => ['stpstate/setstpstate', 'stp_state'],
+        'ports'     => ['stpconfig/getstpportconfig', 'get_stp_port_config'],
+        'ports_set' => ['stpconfig/setstpportconfig', 'stp_port_config'],
+        'guard'     => ['stpportguard/getstpportguard', 'get_stp_port_guard'],
+        'guard_set' => ['stpportguard/setstpportguard', 'stp_guard_configuration'],
+    ];
+
+    private const STP100G_PROTOCOLS = ['Disable', 'STP', 'RSTP', 'MSTP', 'PVST'];
+
+    private function stp100gFile(string $hostname, string $key): string
+    {
+        return "{$this->pluginPath}/output/{$hostname}_" . self::STP100G[$key][1] . '.yml';
+    }
+
+    /** Returns [errorResponse|null, parsed result|null]. */
+    private function stp100gRun(string $hostname, string $key, array $vars = []): array
+    {
+        $hosts = $this->l3Hosts($hostname);
+        if (!$hosts) {
+            return [$this->error("Unknown device {$hostname}", null), null];
+        }
+        $playbook = "{$this->pluginPath}/playbooks/stp/switchv1alphabridge/100g/" . self::STP100G[$key][0] . '.yml';
+        $file     = $this->stp100gFile($hostname, $key);
+
+        return $this->l3WithLock($hostname, 'stp100g', function () use ($playbook, $file, $vars, $hosts) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+
+            $vars   = array_filter($vars, fn ($v) => $v !== null && $v !== '');
+            $output = (string) $this->runAnsiblejs($playbook, $hosts, $vars);
+            $result = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            if (!is_array($result) || strtoupper((string) ($result['message'] ?? '')) !== 'SUCCESS') {
+                $reason = is_array($result) && !empty($result['reason'])
+                    ? mb_substr(trim((string) $result['reason']), 0, 400)
+                    : $this->l3ErrorMessage(null, $output, 'The switch did not answer');
+
+                return [$this->error($reason, $output), null];
+            }
+
+            return [null, $result];
+        });
+    }
+
+    private function stp100gUnsupported(string $hostname)
+    {
+        if (!$this->l3Hosts($hostname)) {
+            return $this->error("Unknown device {$hostname}", null);
+        }
+        $caps = \App\Services\DeviceCapabilities::forHostname($hostname);
+
+        return ($caps['family'] ?? null) === 'switchv1alphabridge' && ($caps['speed_slug'] ?? null) === '100g'
+            ? null
+            : $this->error('This STP configuration is only for 100G V1 switches', null);
+    }
+
+    private function formatStp100g(string $section, array $d): array
+    {
+        $s    = fn ($a, $k) => trim((string) ($a[$k] ?? ''));
+        // g0/0/0 is the out-of-band management port, not a switching port
+        $list = fn (string $k) => array_values(array_filter(
+            is_array($d[$k] ?? null) ? $d[$k] : [],
+            fn ($p) => !is_array($p) || strcasecmp(trim((string) ($p['port'] ?? '')), 'g0/0/0') !== 0
+        ));
+
+        switch ($section) {
+            case 'state':
+                $root  = is_array($d['root_stp_config'] ?? null) ? $d['root_stp_config'] : [];
+                $local = is_array($d['local_stp_config'] ?? null) ? $d['local_stp_config'] : [];
+
+                return [
+                    'root' => [
+                        'priority'      => $s($root, 'spanning_tree_priority'),
+                        'mac_address'   => $s($root, 'mac_address'),
+                        'hello_time'    => $s($root, 'hello_time'),
+                        'max_age'       => $s($root, 'max_age'),
+                        'forward_delay' => $s($root, 'forward_delay'),
+                    ],
+                    'local' => [
+                        'protocol_type'  => $s($local, 'protocol_type'),
+                        'vlan_id'        => $s($local, 'vlan_id'),
+                        'mst_id'         => $s($local, 'mst_id'),
+                        'priority'       => $s($local, 'spanning_tree_priority'),
+                        'mac_address'    => $s($local, 'mac_address'),
+                        'hello_time'     => $s($local, 'hello_time'),
+                        'max_age'        => $s($local, 'max_age'),
+                        'forward_delay'  => $s($local, 'forward_delay'),
+                        'max_hops'       => $s($local, 'max_hops'),
+                        'mst_compatible' => $s($local, 'mst_compatible'),
+                        'bpdu_terminal'  => $s($local, 'bpdu_terminal'),
+                        'loop_guard'     => $s($local, 'loop_guard'),
+                    ],
+                    'ports' => array_map(fn ($p) => [
+                        'port'     => $s($p, 'port'),
+                        'role'     => $s($p, 'role'),
+                        'state'    => $s($p, 'state'),
+                        'cost'     => $s($p, 'cost'),
+                        'priority' => $s($p, 'priority_port_id'),
+                        'type'     => $s($p, 'type'),
+                    ], $list('stp_port_state')),
+                ];
+            case 'ports':
+                return array_map(fn ($p) => [
+                    'port'            => $s($p, 'port'),
+                    'protocol_status' => $s($p, 'protocol_status'),
+                    'priority'        => $s($p, 'priority'),
+                    'path_cost'       => $s($p, 'path_cost'),
+                ], $list('stp_port_config'));
+            case 'guard':
+                return array_map(fn ($p) => [
+                    'port'       => $s($p, 'port'),
+                    'bpdu_guard' => $s($p, 'bpdu_guard'),
+                    // the switch reports root / loop in lower case
+                    'guard'      => ucfirst(strtolower($s($p, 'guard'))),
+                ], $list('stp_port_guard'));
+        }
+
+        return [];
+    }
+
+    /**
+     * GET l2/stp100g/show/{section}/{hostname}   section: state|ports|guard
+     * ?cached=1 returns the last saved result without contacting the switch.
+     */
+    public function getstp100g(Request $request, $section, $hostname)
+    {
+        if (!in_array($section, ['state', 'ports', 'guard'], true)) {
+            return $this->error("Unknown STP section {$section}", null);
+        }
+        if ($unsupported = $this->stp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        if ($request->boolean('cached')) {
+            $file  = $this->stp100gFile($hostname, $section);
+            $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+
+            return is_array($saved) && strtoupper((string) ($saved['message'] ?? '')) === 'SUCCESS'
+                ? $this->success(['data' => $this->formatStp100g($section, $saved), 'cached' => true, 'updated_at' => filemtime($file)])
+                : $this->error('No saved data yet', null);
+        }
+
+        [$error, $result] = $this->stp100gRun($hostname, $section);
+
+        return $error ?: $this->success(['data' => $this->formatStp100g($section, $result), 'cached' => false, 'updated_at' => time()]);
+    }
+
+    /**
+     * POST l2/stp100g/set/{hostname}
+     *   action=state : protocol_type, bpdu_terminal, loop_guard
+     *                  (+ RSTP: priority, hello_time, max_age, forward_delay; MSTP: mst_compatible)
+     *   action=ports : interfaces[], protocol_status, priority?, path_cost?   (empty = unchanged)
+     *   action=guard : interfaces[], bpdu_guard?, guard?                       (at least one)
+     * Returns the re-read section as data.
+     */
+    public function setstp100g(Request $request, $hostname)
+    {
+        if ($unsupported = $this->stp100gUnsupported($hostname)) {
+            return $unsupported;
+        }
+
+        $action = (string) $request->input('action');
+        $ports  = ['interfaces' => 'required|array|min:1|max:128', 'interfaces.*' => ['required', 'string', 'regex:/^(g|tg|wg|cg)\d+\/\d+\/\d+$/']];
+        $portMsg = ['interfaces.*.regex' => 'Port names look like tg0/0/1 or cg0/0/1.'];
+
+        switch ($action) {
+            case 'state':
+                $v = $request->validate([
+                    'protocol_type'  => ['required', 'in:' . implode(',', self::STP100G_PROTOCOLS)],
+                    'bpdu_terminal'  => 'required|in:Enable,Disable',
+                    'loop_guard'     => 'required|in:Enable,Disable',
+                    'priority'       => 'required_if:protocol_type,RSTP|nullable|integer|min:0|max:61440',
+                    'hello_time'     => 'required_if:protocol_type,RSTP|nullable|integer|min:1|max:10',
+                    'max_age'        => 'required_if:protocol_type,RSTP|nullable|integer|min:6|max:40',
+                    'forward_delay'  => 'required_if:protocol_type,RSTP|nullable|integer|min:4|max:30',
+                    'mst_compatible' => 'required_if:protocol_type,MSTP|nullable|in:Enable,Disable',
+                ]);
+                $vars = ['protocol_type' => $v['protocol_type'], 'bpdu_terminal' => $v['bpdu_terminal'], 'loop_guard' => $v['loop_guard']];
+                if ($v['protocol_type'] === 'RSTP') {
+                    if ($v['priority'] % 4096 !== 0) {
+                        return $this->l3ValidationError('priority', 'Priority must be a multiple of 4096 (0, 4096, 8192 ... 61440).');
+                    }
+                    if ($v['max_age'] > 2 * ($v['forward_delay'] - 1)) {
+                        return $this->l3ValidationError('max_age', 'Max Age must be at most 2 x (Forward Delay - 1).');
+                    }
+                    if ($v['max_age'] < 2 * ($v['hello_time'] + 1)) {
+                        return $this->l3ValidationError('max_age', 'Max Age must be at least 2 x (Hello Time + 1).');
+                    }
+                    $vars += array_map('strval', array_intersect_key($v, array_flip(['priority', 'hello_time', 'max_age', 'forward_delay'])));
+                }
+                if ($v['protocol_type'] === 'MSTP') {
+                    $vars['mst_compatible'] = $v['mst_compatible'];
+                }
+                [$key, $section, $message] = ['state_set', 'state', 'STP state saved'];
+                break;
+
+            case 'ports':
+                $v = $request->validate($ports + [
+                    'protocol_status' => 'required|in:Enable,Disable',
+                    'priority'        => 'nullable|integer|min:0|max:240',
+                    'path_cost'       => 'nullable|integer|min:1|max:200000000',
+                ], $portMsg);
+                if (isset($v['priority']) && $v['priority'] % 16 !== 0) {
+                    return $this->l3ValidationError('priority', 'Priority must be a multiple of 16 (0, 16, 32 ... 240).');
+                }
+                $vars = [
+                    'operation'       => 'set',
+                    'interface'       => implode(',', array_unique($v['interfaces'])),
+                    'protocol_status' => $v['protocol_status'],
+                    'priority'        => isset($v['priority']) ? (string) $v['priority'] : null,
+                    'path_cost'       => isset($v['path_cost']) ? (string) $v['path_cost'] : null,
+                ];
+                [$key, $section, $message] = ['ports_set', 'ports', 'STP port config saved'];
+                break;
+
+            case 'guard':
+                $v = $request->validate($ports + [
+                    'bpdu_guard' => 'nullable|in:Default,Enable,Disable',
+                    'guard'      => 'nullable|in:Disable,Root,Loop',
+                ], $portMsg);
+                if (empty($v['bpdu_guard']) && empty($v['guard'])) {
+                    return $this->l3ValidationError('bpdu_guard', 'Choose a BPDU Guard or Guard value.');
+                }
+                $vars = [
+                    'operation'  => 'set',
+                    'interface'  => implode(',', array_unique($v['interfaces'])),
+                    'bpdu_guard' => $v['bpdu_guard'] ?? null,
+                    'guard'      => $v['guard'] ?? null,
+                ];
+                [$key, $section, $message] = ['guard_set', 'guard', 'STP port guard saved'];
+                break;
+
+            default:
+                return $this->l3ValidationError('action', 'Unknown action.');
+        }
+
+        // Ports must be ones the switch reported (when the list was read before).
+        if (isset($v['interfaces'])) {
+            $saved = is_file($f = $this->stp100gFile($hostname, $section)) ? $this->parseYamlSafely($f) : null;
+            if (is_array($saved) && strtoupper((string) ($saved['message'] ?? '')) === 'SUCCESS') {
+                $known   = array_column($this->formatStp100g($section, $saved), 'port');
+                $unknown = $known ? array_diff($v['interfaces'], $known) : [];
+                if ($unknown) {
+                    return $this->l3ValidationError('interfaces', 'Not a port on this switch: ' . implode(', ', $unknown));
+                }
+            }
+        }
+
+        [$error] = $this->stp100gRun($hostname, $key, $vars);
+        if ($error) {
+            return $error;
+        }
+
+        // Answer at once with the saved list updated by what the switch just
+        // accepted (the page confirms with a live read in the background);
+        // only without a saved list is the switch read again here.
+        if (($data = $this->stp100gApplySaved($hostname, $section, $v)) !== null) {
+            return $this->success(['message' => $message, 'section' => $section, 'data' => $data, 'confirm' => true]);
+        }
+
+        [$readError, $fresh] = $this->stp100gRun($hostname, $section);
+
+        return $this->success([
+            'message' => $readError ? "{$message}, but re-reading the switch failed - press Refresh" : $message,
+            'section' => $section,
+            'data'    => $readError ? null : $this->formatStp100g($section, $fresh),
+        ]);
+    }
+
+    /**
+     * Put the values just set into the saved read of $section (same keys the
+     * get playbooks write) and return it formatted; null when nothing is saved.
+     */
+    private function stp100gApplySaved(string $hostname, string $section, array $v): ?array
+    {
+        $file  = $this->stp100gFile($hostname, $section);
+        $saved = is_file($file) ? $this->parseYamlSafely($file) : null;
+        if (!is_array($saved) || strtoupper((string) ($saved['message'] ?? '')) !== 'SUCCESS') {
+            return null;
+        }
+
+        if ($section === 'state') {
+            $local = is_array($saved['local_stp_config'] ?? null) ? $saved['local_stp_config'] : [];
+            $local['protocol_type'] = $v['protocol_type'];
+            $local['bpdu_terminal'] = $v['bpdu_terminal'];
+            $local['loop_guard']    = $v['loop_guard'];
+            if ($v['protocol_type'] === 'RSTP') {
+                $local['spanning_tree_priority'] = (string) $v['priority'];
+                $local['hello_time']    = (string) $v['hello_time'];
+                $local['max_age']       = (string) $v['max_age'];
+                $local['forward_delay'] = (string) $v['forward_delay'];
+            }
+            if ($v['protocol_type'] === 'MSTP') {
+                $local['mst_compatible'] = $v['mst_compatible'];
+            }
+            $saved['local_stp_config'] = $local;
+        } else {
+            $listKey = $section === 'ports' ? 'stp_port_config' : 'stp_port_guard';
+            $targets = array_flip($v['interfaces']);
+            foreach ((array) ($saved[$listKey] ?? []) as $i => $p) {
+                if (!is_array($p) || !isset($targets[$p['port'] ?? ''])) {
+                    continue;
+                }
+                if ($section === 'ports') {
+                    $p['protocol_status'] = $v['protocol_status'];
+                    if (isset($v['priority'])) {
+                        $p['priority'] = (string) $v['priority'];
+                    }
+                    if (isset($v['path_cost'])) {
+                        $p['path_cost'] = (string) $v['path_cost'];
+                    }
+                } else {
+                    if (!empty($v['bpdu_guard'])) {
+                        $p['bpdu_guard'] = $v['bpdu_guard'];
+                    }
+                    if (!empty($v['guard'])) {
+                        // the get playbook reports "Disable" / "root" / "loop"
+                        $p['guard'] = $v['guard'] === 'Disable' ? 'Disable' : strtolower($v['guard']);
+                    }
+                }
+                $saved[$listKey][$i] = $p;
+            }
+        }
+
+        @file_put_contents($file, \Symfony\Component\Yaml\Yaml::dump($saved, 4, 2));
+
+        return $this->formatStp100g($section, $saved);
+    }
+
     /* --------------------------- OSPF (100G switches) --------------------------- */
 
     // playbooks/ospf/switchv1alphabridge/100g/<path>.yml -> output/<ip>_<basename>.yml

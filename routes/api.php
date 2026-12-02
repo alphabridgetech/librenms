@@ -58,6 +58,8 @@ Route::prefix('v0')->group(function () {
 
     // admin required
     Route::middleware(['can:admin'])->group(function () {
+        // licence user / switch usage and limits (App\Services\LicenceLimits)
+        Route::get('licence', fn () => response()->json(['status' => 'ok'] + \App\Services\LicenceLimits::usage()))->name('licence.usage');
 
         // Template Push (/addhost/template)
         Route::get('templates', [App\Api\Controllers\TemplatePushApiController::class, 'index'])->name('templates.list');
@@ -146,6 +148,8 @@ Route::prefix('v0')->group(function () {
         Route::get('lldp/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getlldp100g'])->name('lldp.100g.show');
         Route::post('lldp/100g/base/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldp100gbase'])->name('lldp.100g.base.set');
         Route::post('lldp/100g/ports/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldp100gport'])->name('lldp.100g.ports.set');
+        Route::get('l2/stp100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getstp100g'])->name('l2.stp100g.show');
+        Route::post('l2/stp100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setstp100g'])->name('l2.stp100g.set');
         Route::get('dhcpsnooping/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcpsnoop100g'])->name('dhcpsnooping.100g.show');
         Route::post('dhcpsnooping/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcpsnoop100g'])->name('dhcpsnooping.100g.set');
         Route::get('vlan/100g/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getvlan100g'])->name('vlan.100g.show');

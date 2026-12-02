@@ -1,0 +1,1707 @@
+# ============================================================================
+# File        : setstpportconfig.yml
+# Feature     : STP Port Config - SET
+#               (Web UI: STP Config -> STP Port Config -> Edit)
+#
+# UI fields:
+#   Port             -> interface        (see "Interface selection" below)
+#   Protocol Status  -> protocol_status  (Enable | Disable)
+#   Priority(0~240)  -> priority         (0-240, step 16)
+#   Path Cost        -> path_cost        (1-200000000)
+#
+# Interface handling:
+#   Nothing is hardcoded. The script runs "show running-config",
+#   collects every "interface <name>" line and resolves the input
+#   against the interfaces that really exist on the device
+#   (tg, cg, wg, g, ...).
+#
+# Interface selection (comma separated, can be mixed):
+#   tg0/0/4                 one port
+#   tg0/0/1-24              range (last number)
+#   tg                      every tg port on the device
+#   all                     every port whose type is in all_interface_types
+#   tg0/0/1-8,cg0/0/1,wg    mixed
+#
+# Operations:
+#   set
+#
+# STP Commands (inside interface mode):
+#
+# Protocol Status:
+#   Enable  -> spanning-tree
+#   Disable -> no spanning-tree
+#
+# Priority:
+#   spanning-tree rstp port-priority <0-240>
+#
+# Path Cost:
+#   spanning-tree rstp cost <1-200000000>
+#
+# Usage:
+#   ansible-playbook -i hosts/<ip>.yml \
+#     playbooks/stp/switchv1alphabridge/100g/stpconfig/setstpportconfig.yml \
+#     -e "interface=tg0/0/1 protocol_status=Disable priority=32 path_cost=34"
+#
+#   ansible-playbook -i hosts/<ip>.yml \
+#     playbooks/stp/switchv1alphabridge/100g/stpconfig/setstpportconfig.yml \
+#     -e "interface=tg0/0/2-10 protocol_status=Enable"
+#
+# Output file (<ip>_stp_port_config.yml):
+#   device_ip: 192.168.200.135
+#   message: SUCCESS
+#
+# ============================================================================
+
+- name: STP Port Config - SET
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+
+    # ------------------------------------------------------------------------
+    # Paths
+    # ------------------------------------------------------------------------
+
+    # playbooks/stp/switchv1alphabridge/100g/<dir>/ -> plugin root
+    project_root: "{{ playbook_dir }}/../../../../.."
+
+    output_dir: "{{ project_root }}/output"
+    temp_dir: "{{ project_root }}/tmp"
+
+    python_bin: "{{ project_root }}/bin/python3"
+
+    script_path: "{{ temp_dir }}/set_stp_port_config_{{ inventory_hostname }}.py"
+
+    output_file: "{{ output_dir }}/{{ ansible_host }}_stp_port_config.yml"
+
+
+    # ------------------------------------------------------------------------
+    # Parameters
+    #
+    # NOTE: p_* names are used so a variable never references itself
+    #       (x: "{{ x | default(...) }}" gives "recursive loop detected").
+    # ------------------------------------------------------------------------
+
+    p_operation: "{{ operation | default('set') }}"
+
+    p_interface: "{{ interface | default('') }}"
+
+    p_protocol_status: "{{ protocol_status | default('') | string | trim }}"
+
+    p_priority: "{{ priority | default('') | string | trim }}"
+
+    p_path_cost: "{{ path_cost | default('') | string | trim }}"
+
+    p_interface_list: >-
+      {{ p_interface.split(',') | map('trim') | reject('equalto', '') | list }}
+
+
+    # ------------------------------------------------------------------------
+    # Interface types included by interface=all
+    # ------------------------------------------------------------------------
+
+    all_interface_types:
+      - g
+      - tg
+      - wg
+      - cg
+
+
+    # ------------------------------------------------------------------------
+    # Device commands (change here if the CLI differs)
+    # ------------------------------------------------------------------------
+
+    cmd_protocol_enable: "spanning-tree"
+    cmd_protocol_disable: "no spanning-tree"
+
+    cmd_priority: "spanning-tree rstp port-priority {value}"
+
+    cmd_path_cost: "spanning-tree rstp cost {value}"
+
+
+  tasks:
+
+    # ========================================================================
+    # Validate operation
+    # ========================================================================
+
+    - name: Validate operation
+      ansible.builtin.assert:
+        that:
+          - p_operation | lower in ['set']
+        fail_msg: >
+          Invalid operation. Use operation=set.
+
+
+    # ========================================================================
+    # Validate interface selection - format only, existence is checked on
+    # the device against show running-config
+    # ========================================================================
+
+    - name: Validate interface
+      ansible.builtin.assert:
+        that:
+          - p_interface_list | length > 0
+          - >
+            p_interface_list | map('lower')
+            | select('match', '^(all|[a-z][a-z-]*([0-9]+(/[0-9]+)*(-[0-9]+)?)?)$')
+            | list | length == p_interface_list | length
+        fail_msg: >
+          Invalid interface.
+          Examples: tg0/0/4, cg0/0/1, wg0/0/2, tg0/0/1-24, tg, all,
+          tg0/0/1-8,cg0/0/1,wg.
+
+
+    # ========================================================================
+    # Validate protocol status
+    # ========================================================================
+
+    - name: Validate protocol status
+      ansible.builtin.assert:
+        that:
+          - p_protocol_status | lower in ['enable', 'disable']
+        fail_msg: >
+          protocol_status must be Enable or Disable.
+      when:
+        - p_protocol_status | length > 0
+
+
+    # ========================================================================
+    # Validate priority
+    # ========================================================================
+
+    - name: Validate priority
+      ansible.builtin.assert:
+        that:
+          - p_priority is match('^[0-9]+$')
+          - (p_priority | int) >= 0
+          - (p_priority | int) <= 240
+          - (p_priority | int) % 16 == 0
+        fail_msg: >
+          Priority must be one of:
+          0,16,32,48,64,80,96,112,128,144,160,176,192,208,224,240.
+      when:
+        - p_priority | length > 0
+
+
+    # ========================================================================
+    # Validate path cost
+    # ========================================================================
+
+    - name: Validate path cost
+      ansible.builtin.assert:
+        that:
+          - p_path_cost is match('^[0-9]+$')
+          - (p_path_cost | int) >= 1
+          - (p_path_cost | int) <= 200000000
+        fail_msg: >
+          path_cost must be between 1 and 200000000.
+      when:
+        - p_path_cost | length > 0
+
+
+    # ========================================================================
+    # At least one parameter
+    # ========================================================================
+
+    - name: Validate at least one STP port parameter is supplied
+      ansible.builtin.assert:
+        that:
+          - >
+            (p_protocol_status | length > 0)
+            or (p_priority | length > 0)
+            or (p_path_cost | length > 0)
+        fail_msg: >
+          Supply at least one of: protocol_status, priority, path_cost.
+
+
+    # ========================================================================
+    # Create output directory
+    # ========================================================================
+
+    - name: Create output directory
+      ansible.builtin.file:
+        path: "{{ output_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Create temporary directory
+    # ========================================================================
+
+    - name: Create temporary directory
+      ansible.builtin.file:
+        path: "{{ temp_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Remove old output
+    # ========================================================================
+
+    - name: Remove previous output
+      ansible.builtin.file:
+        path: "{{ output_file }}"
+        state: absent
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Create Python script
+    # ========================================================================
+
+    - name: Create STP Port Config SET Python script
+      ansible.builtin.copy:
+        dest: "{{ script_path }}"
+        mode: "0700"
+        content: |
+          import paramiko
+          import time
+          import re
+          import yaml
+          import sys
+
+
+          # ==================================================================
+          # DEVICE INFORMATION
+          # ==================================================================
+
+          HOST = {{ ansible_host | to_json }}
+          USERNAME = {{ ansible_user | default('') | to_json }}
+          PASSWORD = {{ ansible_password | default('') | to_json }}
+
+          OUTPUT_FILE = {{ output_file | to_json }}
+
+
+          # ==================================================================
+          # PARAMETERS
+          # ==================================================================
+
+          OPERATION = {{ p_operation | lower | to_json }}
+
+          INTERFACE_TOKENS = {{ p_interface_list | to_json }}
+
+          ALL_INTERFACE_TYPES = {{ all_interface_types | map('lower') | list | to_json }}
+
+          PROTOCOL_STATUS = {{ p_protocol_status | lower | to_json }}
+
+          PRIORITY = {{ p_priority | to_json }}
+
+          PATH_COST = {{ p_path_cost | to_json }}
+
+
+          # ==================================================================
+          # COMMANDS
+          # ==================================================================
+
+          CMD_PROTOCOL_ENABLE = {{ cmd_protocol_enable | to_json }}
+          CMD_PROTOCOL_DISABLE = {{ cmd_protocol_disable | to_json }}
+
+          CMD_PRIORITY = {{ cmd_priority | to_json }}
+
+          CMD_PATH_COST = {{ cmd_path_cost | to_json }}
+
+
+          # ==================================================================
+          # ERROR PATTERNS
+          # ==================================================================
+
+          ERROR_PATTERNS = [
+
+              "unknown command",
+
+              "invalid command",
+
+              "invalid input",
+
+              "invalid syntax",
+
+              "syntax error",
+
+              "command incomplete",
+
+              "incomplete command",
+
+              "too many parameters",
+
+
+              "bad parameter",
+
+              "ambiguous command",
+
+              "%error:",
+
+              "%error "
+
+          ]
+
+
+          # ==================================================================
+          # PROMPT
+          #
+          #   Switch>   Switch#   Switch(config)#   Switch(config-tg0/0/3)#
+          #
+          # Used to return as soon as the device is ready, so that
+          # configuring many ports does not wait a fixed time per command.
+          # ==================================================================
+
+          PROMPT_RE = re.compile(r"[\w.\-]+(\([\w./\-]+\))?[#>]\s*$")
+
+
+          # ------------------------------------------------------------------
+          # Exact prompt of this device (set after login), e.g. for
+          # "Switch#" it matches only "Switch#", "Switch(config...)#",
+          # "Switch>". Used for long outputs like show running-config so
+          # a config line can never be mistaken for the prompt.
+          # ------------------------------------------------------------------
+
+          DEVICE_PROMPT_RE = PROMPT_RE
+
+
+          def make_prompt_re(prompt):
+
+              match = re.match(
+                  r"^(.*?)(\(.*\))?[#>]\s*$",
+                  prompt.strip()
+              )
+
+              if not match or not match.group(1):
+
+                  return PROMPT_RE
+
+              return re.compile(
+                  r"^"
+                  + re.escape(match.group(1))
+                  + r"(\([^)]*\))?[#>]\s*$"
+              )
+
+
+          # ==================================================================
+          # CHECK ERROR
+          # ==================================================================
+
+          def has_cli_error(output):
+
+              text = output.lower()
+
+              for pattern in ERROR_PATTERNS:
+
+                  if pattern in text:
+
+                      return True
+
+              return False
+
+
+          # ==================================================================
+          # PAGER / CLEAN OUTPUT
+          #
+          # Pager prompts seen on switches, e.g.
+          #   --More--
+          #   ....press ENTER to next line, Q to quit, other key to next page....
+          #
+          # clean_output() rebuilds the text the way a terminal shows it:
+          # removes ANSI escapes, applies backspaces and carriage returns
+          # (used by the pager to erase its own prompt) and removes any
+          # pager text that is left.
+          # ==================================================================
+
+          ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+          PAGER_PATTERNS = [
+
+              "--more--",
+
+              "-- more --",
+
+              "more:",
+
+              "press enter",
+
+              "press any key",
+
+              "other key",
+
+              "q to quit"
+          ]
+
+          PAGER_RE = re.compile(
+
+              r"-+\s*more\s*-+"
+              r"|more:"
+              r"|\.*\s*press\s.*?(\.{2,}|$)",
+
+              re.IGNORECASE
+          )
+
+
+          def has_pager(text):
+
+              text = text.lower()
+
+              for pattern in PAGER_PATTERNS:
+
+                  if pattern in text:
+
+                      return True
+
+              return False
+
+
+          def clean_output(text):
+
+              text = ANSI_RE.sub("", text)
+
+
+              # --------------------------------------------------------------
+              # Backspaces
+              # --------------------------------------------------------------
+
+              chars = []
+
+              for ch in text:
+
+                  if ch == "\x08":
+
+                      if chars and chars[-1] != "\n":
+
+                          chars.pop()
+
+                  else:
+
+                      chars.append(ch)
+
+              text = "".join(chars)
+
+
+              # --------------------------------------------------------------
+              # Carriage returns: keep what is finally visible on each line
+              # --------------------------------------------------------------
+
+              text = text.replace("\r\n", "\n")
+
+              lines = []
+
+              for line in text.split("\n"):
+
+                  parts = [
+                      x for x in line.split("\r")
+                      if x.strip()
+                  ]
+
+                  line = parts[-1] if parts else ""
+
+                  line = PAGER_RE.sub("", line)
+
+                  lines.append(line.rstrip())
+
+              return "\n".join(lines)
+
+
+          # ==================================================================
+          # READ SHELL
+          # ==================================================================
+
+          def read_shell(
+              shell,
+              quiet_time=1.0,
+              timeout=15
+          ):
+
+              buffer = ""
+
+              start_time = time.time()
+
+              last_data_time = time.time()
+
+              while time.time() - start_time < timeout:
+
+                  if shell.recv_ready():
+
+                      data = shell.recv(
+                          65535
+                      ).decode(
+                          errors="ignore"
+                      )
+
+                      buffer += data
+
+                      last_data_time = time.time()
+
+                  else:
+
+                      if (
+                          buffer
+                          and
+                          time.time() - last_data_time >= quiet_time
+                      ):
+
+                          break
+
+                      time.sleep(0.1)
+
+              return buffer
+
+
+          # ==================================================================
+          # CLEAR RECEIVE BUFFER
+          # ==================================================================
+
+          def clear_buffer(shell):
+
+              time.sleep(0.1)
+
+              while shell.recv_ready():
+
+                  shell.recv(65535)
+
+                  time.sleep(0.05)
+
+
+          # ==================================================================
+          # SEND COMMAND
+          #
+          # Returns when the prompt is back (and no more data arrives for
+          # prompt_wait seconds), or after quiet_time without data.
+          #
+          # Pager prompts are answered with a space. With auto_page=True
+          # (long outputs) a space is also sent whenever the output stops
+          # for page_idle seconds without the prompt being back, so an
+          # unknown pager text cannot stop the output.
+          # ==================================================================
+
+          def send_command(
+              shell,
+              command,
+              quiet_time=1.0,
+              timeout=20,
+              prompt_wait=0.2,
+              prompt_re=None,
+              auto_page=False,
+              page_idle=2.0
+          ):
+
+              if prompt_re is None:
+
+                  prompt_re = PROMPT_RE
+
+              clear_buffer(shell)
+
+              shell.send(
+                  command + "\n"
+              )
+
+              output = ""
+
+              answered = 0
+
+              nudges = 0
+
+              start_time = time.time()
+
+              last_data_time = time.time()
+
+              while time.time() - start_time < timeout:
+
+                  if shell.recv_ready():
+
+                      data = shell.recv(
+                          65535
+                      ).decode(
+                          errors="ignore"
+                      )
+
+                      output += data
+
+                      last_data_time = time.time()
+
+                      nudges = 0
+
+                      # ------------------------------------------------------
+                      # Pagination (only text not answered yet, so a pager
+                      # split over two chunks is still seen, and each one
+                      # is answered once)
+                      # ------------------------------------------------------
+
+                      if has_pager(
+                          output[answered:]
+                      ):
+
+                          shell.send(" ")
+
+                          answered = len(output)
+
+                  else:
+
+                      idle = time.time() - last_data_time
+
+                      if output:
+
+                          last_line = clean_output(
+                              output
+                          ).rstrip("\n").split("\n")[-1].strip()
+
+                          if (
+                              prompt_re.search(last_line)
+                              and
+                              idle >= prompt_wait
+                          ):
+
+                              break
+
+                          if (
+                              auto_page
+                              and
+                              idle >= page_idle
+                              and
+                              nudges < 3
+                          ):
+
+                              shell.send(" ")
+
+                              nudges += 1
+
+                              answered = len(output)
+
+                              last_data_time = time.time()
+
+                              continue
+
+                          if idle >= quiet_time:
+
+                              break
+
+                      time.sleep(0.05)
+
+              return output
+
+
+          # ==================================================================
+          # RUNNING-CONFIG
+          # ==================================================================
+
+          def get_running_config(shell):
+
+              # --------------------------------------------------------------
+              # Waits for this device's own prompt (5 min total) and keeps
+              # paging until it is back, so a long config is read fully.
+              # --------------------------------------------------------------
+
+              output = send_command(
+
+                  shell,
+
+                  "show running-config",
+
+                  quiet_time=10,
+
+                  timeout=300,
+
+                  prompt_wait=0.5,
+
+                  prompt_re=DEVICE_PROMPT_RE,
+
+                  auto_page=True
+              )
+
+              text = clean_output(output)
+
+              if has_cli_error(
+                  output
+              ):
+
+                  raise Exception(
+                      "Failed to read running-config"
+                      + "\n"
+                      + text
+                  )
+
+              return text
+
+
+          def get_interfaces(running_config):
+
+              interfaces = []
+
+              for line in running_config.splitlines():
+
+                  match = re.match(
+                      r"^\s*interface\s+(\S+)\s*$",
+                      line,
+                      re.IGNORECASE
+                  )
+
+                  if match:
+
+                      name = match.group(1)
+
+                      if name not in interfaces:
+
+                          interfaces.append(name)
+
+              return interfaces
+
+
+          # ==================================================================
+          # INTERFACE NAME HELPERS
+          #
+          # Splits "TGigaEthernet0/0/4" -> ("TGigaEthernet", "0/0/4")
+          # ==================================================================
+
+          def split_interface(name):
+
+              match = re.match(
+                  r"^([A-Za-z][A-Za-z-]*?)\s*([0-9]+(?:/[0-9]+)*)$",
+                  name
+              )
+
+              if not match:
+
+                  return None, None
+
+              return match.group(1), match.group(2)
+
+
+          def type_matches(user_type, device_type):
+
+              # --------------------------------------------------------------
+              # user_type   : what was typed  (tg, cg, wg, g, TGigaEthernet)
+              # device_type : type name from running-config
+              #
+              # Matches when:
+              #   - equal (case-insensitive)
+              #   - device type starts with what was typed
+              #       tg -> TGigaEthernet, cg -> CGigaEthernet
+              #   - typed text equals the capital letters of the device type
+              #     (with or without the trailing "E" of "Ethernet")
+              #       tg -> TGigaEthernet (TGE / TG)
+              # --------------------------------------------------------------
+
+              user = user_type.lower()
+
+              device = device_type.lower()
+
+              if user == device or device.startswith(user):
+
+                  return True
+
+              capitals = "".join(
+                  c for c in device_type if c.isupper()
+              ).lower()
+
+              if capitals and user in (capitals, capitals.rstrip("e")):
+
+                  return True
+
+              return False
+
+
+          def port_sort_key(name):
+
+              dev_type, dev_num = split_interface(name)
+
+              if not dev_type:
+
+                  return (name, [])
+
+              return (
+                  dev_type.lower(),
+                  [int(x) for x in dev_num.split("/")]
+              )
+
+
+          # ==================================================================
+          # RESOLVE INTERFACE SELECTION
+          #
+          #   tg0/0/4       one port (exact name or type prefix + numbers)
+          #   tg0/0/1-24    range on the last number
+          #   tg            every port of that type
+          #   all           every port whose type is in ALL_INTERFACE_TYPES
+          # ==================================================================
+
+          def resolve_token(token, interfaces):
+
+              # --------------------------------------------------------------
+              # all
+              # --------------------------------------------------------------
+
+              if token.lower() == "all":
+
+                  result = []
+
+                  for name in interfaces:
+
+                      dev_type, dev_num = split_interface(name)
+
+                      if not dev_type:
+
+                          continue
+
+                      for wanted in ALL_INTERFACE_TYPES:
+
+                          if type_matches(wanted, dev_type):
+
+                              result.append(name)
+
+                              break
+
+                  return result
+
+
+              # --------------------------------------------------------------
+              # exact name
+              # --------------------------------------------------------------
+
+              for name in interfaces:
+
+                  if name.lower() == token.lower():
+
+                      return [name]
+
+
+              match = re.match(
+                  r"^([A-Za-z][A-Za-z-]*?)"
+                  r"(?:([0-9]+(?:/[0-9]+)*)(?:-([0-9]+))?)?$",
+                  token
+              )
+
+              if not match:
+
+                  raise Exception(
+                      "Invalid interface: " + token
+                  )
+
+
+              user_type = match.group(1)
+
+              user_num = match.group(2)
+
+              range_end = match.group(3)
+
+
+              result = []
+
+              for name in interfaces:
+
+                  dev_type, dev_num = split_interface(name)
+
+                  if not dev_type:
+
+                      continue
+
+                  if not type_matches(user_type, dev_type):
+
+                      continue
+
+
+                  # ----------------------------------------------------------
+                  # type only:  tg
+                  # ----------------------------------------------------------
+
+                  if user_num is None:
+
+                      result.append(name)
+
+                      continue
+
+
+                  # ----------------------------------------------------------
+                  # range:  tg0/0/1-24
+                  # ----------------------------------------------------------
+
+                  if range_end is not None:
+
+                      user_parts = user_num.split("/")
+
+                      dev_parts = dev_num.split("/")
+
+                      if (
+                          len(user_parts) == len(dev_parts)
+                          and
+                          user_parts[:-1] == dev_parts[:-1]
+                          and
+                          int(user_parts[-1])
+                          <= int(dev_parts[-1])
+                          <= int(range_end)
+                      ):
+
+                          result.append(name)
+
+                      continue
+
+
+                  # ----------------------------------------------------------
+                  # single port:  tg0/0/4
+                  # ----------------------------------------------------------
+
+                  if dev_num == user_num:
+
+                      result.append(name)
+
+
+              if user_num is not None and range_end is None:
+
+                  if len(result) > 1:
+
+                      raise Exception(
+                          "Ambiguous interface "
+                          + token
+                          + ". Matches: "
+                          + ", ".join(result)
+                      )
+
+
+              if not result:
+
+                  raise Exception(
+                      "Interface "
+                      + token
+                      + " not found in running-config"
+                  )
+
+
+              return result
+
+
+          def resolve_interfaces(tokens, interfaces):
+
+              selected = []
+
+              errors = []
+
+              for token in tokens:
+
+                  try:
+
+                      for name in resolve_token(token, interfaces):
+
+                          if name not in selected:
+
+                              selected.append(name)
+
+                  except Exception as exc:
+
+                      errors.append(str(exc))
+
+
+              if errors:
+
+                  types = sorted(set(
+                      split_interface(x)[0]
+                      for x in interfaces
+                      if split_interface(x)[0]
+                  ))
+
+                  raise Exception(
+                      "; ".join(errors)
+                      + ". Interface types on device: "
+                      + ", ".join(types)
+                  )
+
+
+              if not selected:
+
+                  raise Exception(
+                      "No interface selected"
+                  )
+
+
+              return sorted(selected, key=port_sort_key)
+
+
+          # ==================================================================
+          # BUILD STP PORT COMMANDS
+          #
+          # Enable  : "spanning-tree" first, then priority / cost
+          # Disable : priority / cost first, then "no spanning-tree"
+          # ==================================================================
+
+          def build_commands():
+
+              commands = []
+
+
+              # --------------------------------------------------------------
+              # Protocol Status - Enable
+              # --------------------------------------------------------------
+
+              if PROTOCOL_STATUS == "enable":
+
+                  commands.append(
+                      CMD_PROTOCOL_ENABLE
+                  )
+
+
+              # --------------------------------------------------------------
+              # Priority
+              # --------------------------------------------------------------
+
+              if PRIORITY:
+
+                  commands.append(
+                      CMD_PRIORITY.replace("{value}", PRIORITY)
+                  )
+
+
+              # --------------------------------------------------------------
+              # Path Cost
+              # --------------------------------------------------------------
+
+              if PATH_COST:
+
+                  commands.append(
+                      CMD_PATH_COST.replace("{value}", PATH_COST)
+                  )
+
+
+              # --------------------------------------------------------------
+              # Protocol Status - Disable
+              # --------------------------------------------------------------
+
+              if PROTOCOL_STATUS == "disable":
+
+                  commands.append(
+                      CMD_PROTOCOL_DISABLE
+                  )
+
+
+              return commands
+
+
+          # ==================================================================
+          # CONFIGURE ONE INTERFACE
+          #
+          # Returns None on success, or the error text.
+          # Always leaves the shell back in global config mode.
+          # ==================================================================
+
+          def configure_interface(shell, device_interface, commands):
+
+              interface_output = send_command(
+
+                  shell,
+
+                  "interface " + device_interface,
+
+                  quiet_time=1,
+
+                  timeout=15
+              )
+
+
+              if has_cli_error(
+                  interface_output
+              ):
+
+                  return (
+                      "Failed to enter interface: "
+                      + clean_output(interface_output).strip()
+                  )
+
+
+              error = None
+
+              for command in commands:
+
+                  command_output = send_command(
+
+                      shell,
+
+                      command,
+
+                      quiet_time=1,
+
+                      timeout=20
+                  )
+
+
+                  if has_cli_error(
+                      command_output
+                  ):
+
+                      error = (
+                          "Command failed: "
+                          + command
+                          + " -> "
+                          + clean_output(command_output).strip()
+                      )
+
+                      break
+
+
+              send_command(
+
+                  shell,
+
+                  "exit",
+
+                  quiet_time=1,
+
+                  timeout=10
+              )
+
+
+              return error
+
+
+          # ==================================================================
+          # WRITE OUTPUT
+          # ==================================================================
+
+          # ==================================================================
+          # LEAVE CONFIG MODE
+          #   The 100G CLI has no "end" (Unknown command): leave one level at a
+          #   time with "exit" while the prompt is (config...)#, then make sure
+          #   we are at the privileged "#" prompt ("write" is unknown at ">").
+          # ==================================================================
+
+          def read_prompt(shell):
+
+              out = send_command(
+                  shell,
+                  "",
+                  quiet_time=1,
+                  timeout=10
+              )
+
+              lines = [
+                  x.strip()
+                  for x in clean_output(out).splitlines()
+                  if x.strip()
+              ]
+
+              return lines[-1] if lines else ""
+
+
+          def leave_config(shell):
+
+              prompt = read_prompt(shell)
+
+              for _ in range(5):
+
+                  if "(config" not in prompt.lower():
+
+                      break
+
+                  send_command(
+                      shell,
+                      "exit",
+                      quiet_time=1,
+                      timeout=10
+                  )
+
+                  prompt = read_prompt(shell)
+
+              if prompt.endswith(">"):
+
+                  send_command(
+                      shell,
+                      "enable",
+                      quiet_time=1,
+                      timeout=10
+                  )
+
+                  prompt = read_prompt(shell)
+
+              if "(config" in prompt.lower() or prompt.endswith(">"):
+
+                  raise Exception(
+                      "Could not leave configuration mode (prompt: "
+                      + prompt
+                      + ")"
+                  )
+
+              return prompt
+
+
+          def write_output(
+              message,
+              reason=None,
+              extra=None
+          ):
+
+              # --------------------------------------------------------------
+              # Only device_ip and message (plus reason when FAILED).
+              # "extra" (per-port details) is not written to the file.
+              # --------------------------------------------------------------
+
+              result = {
+
+                  "device_ip": HOST,
+
+                  "message": message
+              }
+
+
+              if reason:
+
+                  result["reason"] = reason
+
+
+              with open(
+                  OUTPUT_FILE,
+                  "w"
+              ) as file:
+
+                  yaml.safe_dump(
+                      result,
+                      file,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+
+
+              return result
+
+
+          # ==================================================================
+          # MAIN
+          # ==================================================================
+
+          client = None
+
+          details = {}
+
+
+          try:
+
+              # ==============================================================
+              # CONNECT
+              # ==============================================================
+
+              client = paramiko.SSHClient()
+
+              client.set_missing_host_key_policy(
+                  paramiko.AutoAddPolicy()
+              )
+
+              client.connect(
+
+                  hostname=HOST,
+
+                  username=USERNAME,
+
+                  password=PASSWORD,
+
+                  look_for_keys=False,
+
+                  allow_agent=False,
+
+                  timeout=20,
+
+                  banner_timeout=20,
+
+                  auth_timeout=20
+              )
+
+
+              # ==============================================================
+              # OPEN SHELL
+              # ==============================================================
+
+              shell = client.invoke_shell(
+
+                  term="vt100",
+
+                  width=200,
+
+                  height=1000
+              )
+
+              time.sleep(1)
+
+
+              # ==============================================================
+              # CLEAR LOGIN BANNER / OLD DATA
+              # ==============================================================
+
+              clear_buffer(shell)
+
+
+              # ==============================================================
+              # GET CURRENT PROMPT
+              # ==============================================================
+
+              shell.send("\n")
+
+              prompt_output = read_shell(
+                  shell,
+                  quiet_time=1,
+                  timeout=10
+              )
+
+
+              prompt_lines = [
+                  x.strip()
+                  for x in clean_output(prompt_output).splitlines()
+                  if x.strip()
+              ]
+
+
+              current_prompt = ""
+
+              if prompt_lines:
+
+                  current_prompt = prompt_lines[-1]
+
+
+              # ==============================================================
+              # ENABLE MODE
+              # ==============================================================
+
+              if current_prompt.endswith(">"):
+
+                  enable_output = send_command(
+
+                      shell,
+
+                      "enable",
+
+                      quiet_time=1,
+
+                      timeout=10
+                  )
+
+                  if has_cli_error(
+                      enable_output
+                  ):
+
+                      raise Exception(
+                          "Unable to enter enable mode"
+                      )
+
+
+              # ==============================================================
+              # DETERMINE CURRENT MODE
+              # ==============================================================
+
+              shell.send("\n")
+
+              mode_output = read_shell(
+                  shell,
+                  quiet_time=1,
+                  timeout=5
+              )
+
+
+              mode_lines = [
+                  x.strip()
+                  for x in clean_output(mode_output).splitlines()
+                  if x.strip()
+              ]
+
+
+              current_prompt = ""
+
+              if mode_lines:
+
+                  current_prompt = mode_lines[-1]
+
+
+              DEVICE_PROMPT_RE = make_prompt_re(
+                  current_prompt
+              )
+
+              details["device_prompt"] = current_prompt
+
+
+              # ==============================================================
+              # LEAVE CONFIG MODE IF NEEDED
+              # (show running-config is run from privileged mode)
+              #   Switch(config)#  /  Switch(config-tg0/0/3)#
+              # ==============================================================
+
+              if "(config" in current_prompt.lower():
+
+                  leave_config(shell)
+
+
+              # ==============================================================
+              # DISABLE PAGING (ignored if the device does not support it;
+              # --More-- is answered automatically anyway)
+              # ==============================================================
+
+              send_command(
+
+                  shell,
+
+                  "terminal length 0",
+
+                  quiet_time=1,
+
+                  timeout=10
+              )
+
+
+              # ==============================================================
+              # READ RUNNING-CONFIG AND RESOLVE ALL INTERFACES
+              # (nothing is configured if any selection is not found)
+              # ==============================================================
+
+              running_config = get_running_config(
+                  shell
+              )
+
+              interfaces = get_interfaces(
+                  running_config
+              )
+
+
+              if not interfaces:
+
+                  tail = running_config.strip()[-400:]
+
+                  raise Exception(
+                      "No interfaces found in running-config ("
+                      + str(len(running_config))
+                      + " characters received). Last output: "
+                      + tail
+                  )
+
+
+              device_interfaces = resolve_interfaces(
+
+                  INTERFACE_TOKENS,
+
+                  interfaces
+              )
+
+
+              details["interface_count"] = len(device_interfaces)
+
+
+              # ==============================================================
+              # BUILD COMMANDS
+              # ==============================================================
+
+              commands = build_commands()
+
+
+              if not commands:
+
+                  raise Exception(
+                      "No STP port parameter supplied"
+                  )
+
+
+              details["commands"] = commands
+
+
+              # ==============================================================
+              # ENTER CONFIG MODE
+              # ==============================================================
+
+              config_output = send_command(
+
+                  shell,
+
+                  "config",
+
+                  quiet_time=1,
+
+                  timeout=10
+              )
+
+
+              if has_cli_error(
+                  config_output
+              ):
+
+                  raise Exception(
+                      "Unable to enter configuration mode"
+                      + "\n"
+                      + config_output
+                  )
+
+
+              # ==============================================================
+              # CONFIGURE EACH INTERFACE
+              # (a failure on one port is recorded and the rest continue)
+              # ==============================================================
+
+              port_errors = {}
+
+              for device_interface in device_interfaces:
+
+                  error = configure_interface(
+
+                      shell,
+
+                      device_interface,
+
+                      commands
+                  )
+
+                  if error:
+
+                      port_errors[device_interface] = error
+
+
+              # ==============================================================
+              # EXIT CONFIG MODE
+              # ==============================================================
+
+              leave_config(shell)
+
+
+              # ==============================================================
+              # SAVE (write) - without it the change is lost on reboot
+              # ==============================================================
+
+              write_out = send_command(
+
+                  shell,
+
+                  "write",
+
+                  quiet_time=2,
+
+                  timeout=45
+              )
+
+              if has_cli_error(
+                  write_out
+              ):
+
+                  raise Exception(
+                      "Command failed: write -> "
+                      + clean_output(write_out).strip()
+                  )
+
+
+              client.close()
+
+
+              # ==============================================================
+              # RESULT
+              # ==============================================================
+
+              if port_errors:
+
+                  result = write_output(
+
+                      "FAILED",
+
+                      "STP port config failed on "
+                      + str(len(port_errors))
+                      + " of "
+                      + str(len(device_interfaces))
+                      + " interface(s): "
+                      + "; ".join(
+                          name + " -> " + err
+                          for name, err in port_errors.items()
+                      ),
+
+                      extra=details
+                  )
+
+                  exit_code = 1
+
+              else:
+
+                  result = write_output(
+
+                      "SUCCESS",
+
+                      extra=details
+                  )
+
+                  exit_code = 0
+
+
+              print(
+                  yaml.safe_dump(
+                      result,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+              )
+
+
+              sys.exit(exit_code)
+
+
+          except Exception as exc:
+
+              try:
+
+                  if client:
+
+                      client.close()
+
+              except Exception:
+
+                  pass
+
+
+              # ==============================================================
+              # FAILED
+              # ==============================================================
+
+              result = write_output(
+
+                  "FAILED",
+
+                  str(exc),
+
+                  extra=details
+              )
+
+
+              print(
+                  yaml.safe_dump(
+                      result,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+              )
+
+
+              sys.exit(1)
+
+
+    # ========================================================================
+    # Execute Python script
+    # ========================================================================
+
+    - name: Run STP Port Config SET
+      ansible.builtin.command: >
+        {{ python_bin }} {{ script_path }}
+      delegate_to: localhost
+      register: stp_port_set_result
+      changed_when: stp_port_set_result.rc == 0
+      failed_when: false
+
+
+    # ========================================================================
+    # Remove Python script (it contains the device password)
+    # ========================================================================
+
+    - name: Remove STP Port Config SET Python script
+      ansible.builtin.file:
+        path: "{{ script_path }}"
+        state: absent
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Display result
+    # ========================================================================
+
+    - name: Display STP Port Config result
+      ansible.builtin.debug:
+        msg: "{{ stp_port_set_result.stdout }}"
+
+
+    # ========================================================================
+    # Fail the host if the script failed
+    # ========================================================================
+
+    - name: Fail if STP Port Config SET failed
+      ansible.builtin.fail:
+        msg: "{{ stp_port_set_result.stdout | default('') }} {{ stp_port_set_result.stderr | default('') }}"
+      when: stp_port_set_result.rc != 0

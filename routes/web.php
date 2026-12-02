@@ -78,8 +78,12 @@ Route::get(
     [TftpDownloadController::class, 'download']
 )->name('tftp.download');
 
-Route::post('/license/upload', [LicenceController::class, 'licenceUpload'])->name('license.upload');
-Route::post('/license/upload-key', [LicenceController::class, 'uploadPublicKey'])->name('license.upload-key');
+// Licence uploads: logged-in admins only (not behind 'license', so an
+// expired/invalid licence can still be replaced from the licence error page).
+Route::middleware(['auth', 'can:admin'])->group(function () {
+    Route::post('/license/upload', [LicenceController::class, 'licenceUpload'])->name('license.upload');
+    Route::post('/license/upload-key', [LicenceController::class, 'uploadPublicKey'])->name('license.upload-key');
+});
 
 // ZTP: public endpoint — called by the switch during boot (no auth required)
 Route::get('/ztp/config/{mac}', [ZtpController::class, 'serveConfig'])->name('ztp.config');
@@ -127,6 +131,7 @@ Route::middleware(['auth', 'license'])->group(function () {
             'licenseKey' => $license['license_key'] ?? 'N/A',
             'licenseFileInfo' => $licenseFileInfo,
             'licenseFileContent' => $licenseFileContent,
+            'usage' => \App\Services\LicenceLimits::usage(),
         ]);
     })->name('license.smenu');
 

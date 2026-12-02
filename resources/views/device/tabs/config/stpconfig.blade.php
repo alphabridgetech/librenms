@@ -1,3 +1,11 @@
+{{-- 100G V1 switches have their own STP CLI and playbooks (stp/switchv1alphabridge/100g). --}}
+@php
+    $stpCaps = \App\Services\DeviceCapabilities::forHostname($device->hostname);
+    $stp100g = ($stpCaps['family'] ?? null) === 'switchv1alphabridge' && ($stpCaps['speed_slug'] ?? null) === '100g';
+@endphp
+@if ($stp100g)
+    @include('device.tabs.config.stp100gconfig')
+@else
 <style>
     .spinner-border {
         width: 16px;
@@ -896,3 +904,4 @@
     showStpFields();
     loadStpGlobal();
 </script>
+@endif
