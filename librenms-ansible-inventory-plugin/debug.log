@@ -100,3 +100,9 @@ YAML written successfully
 Function called
 Writing file: /opt/librenms/librenms-ansible-inventory-plugin/hosts/192.168.200.135.yml
 YAML written successfully
+Function called
+Writing file: /opt/librenms/librenms-ansible-inventory-plugin/hosts/192.168.4.201.yml
+YAML written successfully
+Function called
+Writing file: /opt/librenms/librenms-ansible-inventory-plugin/hosts/192.168.4.206.yml
+YAML written successfully
