@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design E</title><link rel="stylesheet" href="../layout/theme.css"></head><body><span id="menu"></span><div class="top">
+  <a href="#menu" class="burger">☰</a>
+  <img class="logo" src="../layout/logo.svg" alt="Telequill">
+  <div class="nav"><span class="ni"><span class="ico"></span>Overview <span class=car>▾</span></span><span class="ni active"><span class="ico"></span>Devices <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Maps <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Ports <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Health <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Services <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Chatbot</span><span class="ni"><span class="ico"></span>Backup</span><span class="ni"><span class="ico"></span>Alerts <span class=car>▾</span></span></div>
+  <div class="search">Global search…</div>
+  <div class="round" title="Mute alarm sound">🔊</div>
+  <div class="round">!<b>18</b></div>
+  <div class="round">⚙</div>
+  <div class="avatar">KV</div>
+</div>
+<div class="page">
+<style>
+.e-wrap{display:grid;grid-template-columns:220px 1fr;gap:18px;margin-top:6px}
+.e-wrap>*{min-width:0}
+.e-side{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 10px;align-self:start}
+.e-dev{display:flex;gap:10px;align-items:center;padding:4px 8px 14px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.e-dev .ic{width:40px;height:40px;border-radius:10px;background:var(--navy);color:var(--gold);display:grid;place-items:center;font-weight:800}
+.e-dev b{display:block;font-size:15px}.e-dev span{font-size:11.5px;color:var(--muted)}
+.e-nav a{display:flex;justify-content:space-between;padding:9px 12px;border-radius:8px;font-weight:600;color:#3a4256}
+.e-nav a.on{background:var(--gold-soft);color:#7a5f09;box-shadow:inset 3px 0 0 var(--gold)}
+.e-nav a em{font-style:normal;font-size:11px;background:#eef1f6;border-radius:10px;padding:1px 7px;color:var(--muted)}
+.e-nav a em.r{background:var(--crit-soft);color:var(--crit)}
+.e-nav h6{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:12px 12px 4px}
+.e-top{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+.e-top h1{font-size:22px}.e-top p{color:var(--muted);margin-top:3px}
+.e-btns{display:flex;gap:8px}
+.e-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.e-sum .card{display:flex;gap:12px;align-items:center}
+.e-sum .ib{width:42px;height:42px;border-radius:10px;display:grid;place-items:center;font-size:18px;font-weight:800}
+.e-sum b{font-size:19px;display:block}.e-sum span{color:var(--muted);font-size:11.5px}
+.e-g{display:grid;grid-template-columns:3fr 2fr;gap:14px}
+.e-g .card h3{font-size:14.5px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.sens{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sens div{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12.5px}
+.sens div b{font-weight:700}
+.pl{display:flex;flex-wrap:wrap;gap:6px}.pl span{border-radius:6px;padding:4px 8px;font-size:11.5px;font-weight:700}
+@media(max-width:767px){.e-wrap{grid-template-columns:1fr}.e-nav{display:flex;overflow-x:auto;gap:4px}.e-nav h6{display:none}.e-nav a{white-space:nowrap}.e-nav a.on{box-shadow:inset 0 -3px 0 var(--gold)}.e-sum{grid-template-columns:1fr 1fr}.e-g{grid-template-columns:1fr}.e-top{flex-wrap:wrap;gap:10px}.sens{grid-template-columns:1fr}}
+</style>
+ <div class="crumb">Devices › ISPL › <b>Overview</b></div>
+ <div class="e-wrap">
+  <aside class="e-side"><div class="e-dev"><div class="ic">AS</div><div><b>ISPL</b><span><span style="color:var(--ok)">●</span> Up · 192.168.4.206</span></div></div>
+   <div class="e-nav"><h6>Monitor</h6><a class="on">Overview</a><a>Graphs</a><a>Health</a><a>Ports <em>35</em></a><a>VLANs</a><a>STP</a><h6>Records</h6><a>Inventory</a><a>Logs</a><a>Alerts <em class="r">3</em></a><a>Latency</a><h6>Manage</h6><a>Configuration</a><a>Notes</a></div></aside>
+  <main>
+   <div class="e-top"><div><h1>Overview</h1><p>AS228T mother card · Firmware 2.2.0D Build 171232 · S/N G20008058940</p></div><div class="e-btns"><div class="btn primary">Rediscover</div><div class="btn">Edit</div><div class="btn">⋮</div></div></div>
+   <div class="e-sum">
+    <div class="card"><div class="ib" style="background:var(--ok-soft);color:var(--ok)">↑</div><div><b>4 d 18 h</b><span>Uptime</span></div></div>
+    <div class="card"><div class="ib" style="background:var(--info-soft);color:var(--info)">⇄</div><div><b>6 / 35</b><span>Ports up</span></div></div>
+    <div class="card"><div class="ib" style="background:var(--crit-soft);color:var(--crit)">!</div><div><b>3</b><span>Open alerts</span></div></div>
+    <div class="card"><div class="ib" style="background:var(--gold-soft);color:#8a6c0c">%</div><div><b>16 / 52</b><span>CPU / Memory %</span></div></div>
+   </div>
+   <div class="e-g">
+    <div class="card"><h3>Traffic <span class="gtabs" style="display:flex;gap:4px;font-size:12px"><span style="padding:3px 9px;border-radius:6px;background:var(--navy);color:#fff">24h</span><span style="padding:3px 9px;color:var(--muted)">7d</span><span style="padding:3px 9px;color:var(--muted)">30d</span></span></h3>
+     <svg viewBox="0 0 600 180" preserveAspectRatio="none" style="width:100%;height:180px"><g stroke="#eef1f6"><line x1="0" y1="45" x2="600" y2="45"/><line x1="0" y1="90" x2="600" y2="90"/><line x1="0" y1="135" x2="600" y2="135"/></g>
+      <path d="M0,90 L600,90" stroke="#c9ced9"/><path d="M0,90 30,70 60,76 90,60 120,72 150,50 180,66 210,44 240,62 270,40 300,58 330,46 360,64 390,38 420,56 450,42 480,60 510,36 540,54 570,40 600,50 L600,90Z" fill="#2f6fde" fill-opacity=".55"/>
+      <path d="M0,90 30,104 60,100 90,112 120,104 150,118 180,108 210,122 240,110 270,126 300,112 330,120 360,108 390,124 420,114 450,122 480,110 510,126 540,112 570,120 600,114 L600,90Z" fill="#c9a227" fill-opacity=".55"/></svg>
+     <div class="sub">Above line: inbound (6.0 kbps) · below line: outbound (16.4 kbps)</div></div>
+    <div class="card"><h3>Sensors <span class="pill warn">Power unknown</span></h3>
+     <div class="sens"><div><span>Temperature</span><b>33 °C</b></div><div><span>Humidity</span><b>30 %</b></div><div><span>Voltage</span><b>12.0 V</b></div><div><span>Fans</span><b style="color:var(--ok)">9 OK</b></div><div><span>Gi0/25 Rx</span><b>-3.45 dBm</b></div><div><span>Gi0/26 Rx</span><b>-4.47 dBm</b></div></div></div>
+    <div class="card"><h3>Ports</h3><div class="pl">
+<span style="background:var(--ok-soft);color:var(--ok)">Gi0/1</span><span style="background:var(--ok-soft);color:var(--ok)">Gi0/2</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/3</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/4</span><span style="background:#eef1f6;color:var(--muted)">Gi0/5</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/6</span><span style="background:var(--ok-soft);color:var(--ok)">Gi0/7</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/8</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/9</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/10</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/11</span><span style="background:var(--ok-soft);color:var(--ok)">Gi0/12</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/13</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/14</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/15</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/16</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/17</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/18</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/19</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/20</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/21</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/22</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/23</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/24</span><span style="background:var(--ok-soft);color:var(--ok)">Gi0/25</span><span style="background:var(--ok-soft);color:var(--ok)">Gi0/26</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/27</span><span style="background:var(--crit-soft);color:var(--crit)">Gi0/28</span></div></div>
+    <div class="card"><h3>Event log <span class="sub" style="color:var(--info);font-weight:600">View all</span></h3>
+     <div class="lst" style="line-height:2.2;font-size:12.5px"><div>🔴 Gi0/28 port down <span class="sub" style="float:right">10:05</span></div><div>🔴 Gi0/27 port down <span class="sub" style="float:right">10:05</span></div><div>🔴 Port-aggregator1 down <span class="sub" style="float:right">10:05</span></div><div>🔵 Device rediscovered <span class="sub" style="float:right">10:01</span></div></div></div>
+   </div>
+  </main>
+ </div>
+ <div class="foot"><span>Telequill NMS · Alpha Bridge Technologies Pvt Ltd.</span><span>Design E – side menu style</span></div>
+</div><div class="mtabs"><a><span class="ico"></span>Home</a><a class="on"><span class="ico"></span>Devices</a><a><span class="ico"></span>Alerts</a><a><span class="ico"></span>Ports</a><a href="#menu"><span class="ico"></span>More</a></div>
+</body></html>

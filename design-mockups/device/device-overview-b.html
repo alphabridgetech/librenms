@@ -1,0 +1,127 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device overview B</title><link rel="stylesheet" href="../layout/theme.css"></head><body><span id="menu"></span><div class="top">
+  <a href="#menu" class="burger">☰</a>
+  <img class="logo" src="../layout/logo.svg" alt="Telequill">
+  <div class="nav"><span class="ni"><span class="ico"></span>Overview <span class=car>▾</span></span><span class="ni active"><span class="ico"></span>Devices <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Maps <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Ports <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Health <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Services <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Chatbot</span><span class="ni"><span class="ico"></span>Backup</span><span class="ni"><span class="ico"></span>Alerts <span class=car>▾</span></span></div>
+  <div class="search">Global search…</div>
+  <div class="round" title="Mute alarm sound">🔊</div>
+  <div class="round">!<b>18</b></div>
+  <div class="round">⚙</div>
+  <div class="avatar">KV</div>
+</div>
+<div class="page">
+<style>
+.page{max-width:none}
+.lay{display:grid;grid-template-columns:300px 1fr;gap:16px;margin-top:6px}
+.lay>*{min-width:0}
+.prof{background:linear-gradient(160deg,var(--navy) 0%,#2a3a80 100%);color:#fff;border-radius:14px;padding:20px;position:sticky;top:10px}
+.prof .ic{width:64px;height:64px;border-radius:14px;background:rgba(255,255,255,.12);display:grid;place-items:center;font-weight:800;font-size:20px;color:var(--gold)}
+.prof h2{font-size:22px;margin:14px 0 4px}.prof .ip{color:#c7cee8;font-size:13px}
+.prof .st{display:inline-flex;align-items:center;gap:6px;background:rgba(31,157,85,.2);color:#6ee3a0;border-radius:20px;padding:4px 10px;font-weight:700;font-size:12px;margin-top:10px}
+.prof .st i{width:8px;height:8px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 4px rgba(61,220,132,.2)}
+.prof dl{margin-top:18px;border-top:1px solid rgba(255,255,255,.12)}
+.prof dl div{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:12.5px}
+.prof dt{color:#aeb6d4}.prof dd{font-weight:600;text-align:right}
+.prof .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+.prof .acts span{background:rgba(255,255,255,.1);border-radius:8px;padding:9px;text-align:center;font-weight:600;font-size:12.5px}
+.prof .acts span.g{background:var(--gold);color:var(--navy)}
+.ptabs{display:flex;gap:6px;flex-wrap:nowrap;overflow:hidden;margin-bottom:14px}
+.ptabs a{padding:8px 14px;border-radius:20px;font-weight:600;color:var(--muted);background:#fff;border:1px solid var(--line);white-space:nowrap}
+.ptabs a.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.rings{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.ring{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+.ring svg{width:86px;height:86px}.rl{font-weight:700;margin-top:4px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:14px}
+.ph3{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.ph3 h3{font-size:14.5px}
+.face{background:#2b2f3a;border-radius:10px;padding:14px 16px;display:flex;gap:18px;align-items:center;overflow:hidden}
+.face .brand{color:#c9a227;font-weight:800;font-size:11px;writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.1em}
+.prt{display:grid;grid-template-columns:repeat(12,26px);grid-auto-rows:24px;gap:6px 5px}
+.prt i{border-radius:3px 3px 6px 6px;background:#454b59;position:relative;display:grid;place-items:center;font-size:8.5px;font-style:normal;color:#c5cad5}
+.prt i:after{content:"";position:absolute;top:3px;width:6px;height:3px;border-radius:2px;background:#6c7383}
+.prt i.u:after{background:#3ddc84;box-shadow:0 0 6px #3ddc84}.prt i.d:after{background:#ff6b6b}
+.sfpb{display:grid;grid-template-columns:repeat(2,34px);gap:6px}.sfpb i{height:24px;border-radius:3px;background:#454b59;position:relative;font-size:8.5px;font-style:normal;color:#c5cad5;display:grid;place-items:center}
+.sfpb i:after{content:"";position:absolute;top:3px;left:4px;width:6px;height:3px;border-radius:2px;background:#3ddc84;box-shadow:0 0 6px #3ddc84}
+.two{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+.tl{position:relative;padding-left:18px}.tl:before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:2px;background:var(--line)}
+.tl div{position:relative;padding:0 0 12px}.tl div:before{content:"";position:absolute;left:-18px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--crit);border:2px solid #fff}
+.tl div.i:before{background:var(--info)}.tl b{font-weight:600}
+.mini3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.mini3 div{background:var(--bg);border-radius:10px;padding:10px 12px}.mini3 b{display:block;font-size:17px;margin-top:2px}
+@media(max-width:767px){.lay{grid-template-columns:1fr}.prof{position:static}.rings{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}.face{overflow-x:auto}.ptabs{overflow-x:auto}}
+</style>
+ <div class="crumb">Devices › <b>ISPL</b></div>
+ <div class="lay">
+  <aside class="prof"><div class="ic">AS</div><h2>ISPL</h2><div class="ip">192.168.4.206 · AS228T</div>
+   <div class="st"><i></i>Online · 4 d 18 h</div>
+   <dl><div><dt>Hardware</dt><dd>AS228T (rev G)</dd></div><div><dt>Firmware</dt><dd>2.2.0D b171232</dd></div><div><dt>Serial</dt><dd>G20008058940</dd></div>
+    <div><dt>Location</dt><dd>—</dd></div><div><dt>Last polled</dt><dd>10:14</dd></div><div><dt>Last discovered</dt><dd>10:01</dd></div><div><dt>Open alerts</dt><dd style="color:#ff8a8a">3</dd></div></dl>
+   <div class="acts"><span class="g">Rediscover</span><span>Edit</span><span>SSH / Web</span><span>Config backup</span></div></aside>
+  <main>
+   <div class="ptabs"><a class="on">Overview</a><a>Graphs</a><a>Health</a><a>Ports</a><a>VLANs</a><a>STP</a><a>Inventory</a><a>Logs</a><a>Alerts</a><a>Latency</a><a>Configuration</a></div>
+   <div class="rings">
+<div class="ring"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="#eef1f6" stroke-width="8"/><circle cx="40" cy="40" r="34" fill="none" stroke="#1f9d55" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="179.4" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#1c2333">16%</text></svg><div class="rl">CPU</div><div class="sub">Processor</div></div>
+<div class="ring"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="#eef1f6" stroke-width="8"/><circle cx="40" cy="40" r="34" fill="none" stroke="#d98a00" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="102.5" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#1c2333">52%</text></svg><div class="rl">Memory</div><div class="sub">52 of 100 MB</div></div>
+<div class="ring"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="#eef1f6" stroke-width="8"/><circle cx="40" cy="40" r="34" fill="none" stroke="#2f6fde" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="143.1" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#1c2333">33°</text></svg><div class="rl">Temperature</div><div class="sub">Normal</div></div>
+<div class="ring"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="#eef1f6" stroke-width="8"/><circle cx="40" cy="40" r="34" fill="none" stroke="#c9a227" stroke-width="8" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="177.3" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="16" font-weight="700" fill="#1c2333">6/35</text></svg><div class="rl">Ports up</div><div class="sub">28 down · 1 off</div></div>
+   </div>
+   <div class="panel"><div class="ph3"><h3>Front panel</h3><span class="sub"><b style="color:#1f9d55">●</b> link up &nbsp;<b style="color:#d64545">●</b> down &nbsp;<b style="color:#6c7383">●</b> disabled</span></div>
+    <div class="face"><span class="brand">TELEQUILL</span><div class="prt">
+<i class="u" style="grid-row:1">1</i><i class="d" style="grid-row:1">3</i><i class="x" style="grid-row:1">5</i><i class="u" style="grid-row:1">7</i><i class="d" style="grid-row:1">9</i><i class="d" style="grid-row:1">11</i><i class="d" style="grid-row:1">13</i><i class="d" style="grid-row:1">15</i><i class="d" style="grid-row:1">17</i><i class="d" style="grid-row:1">19</i><i class="d" style="grid-row:1">21</i><i class="d" style="grid-row:1">23</i><i class="u" style="grid-row:2">2</i><i class="d" style="grid-row:2">4</i><i class="d" style="grid-row:2">6</i><i class="d" style="grid-row:2">8</i><i class="d" style="grid-row:2">10</i><i class="u" style="grid-row:2">12</i><i class="d" style="grid-row:2">14</i><i class="d" style="grid-row:2">16</i><i class="d" style="grid-row:2">18</i><i class="d" style="grid-row:2">20</i><i class="d" style="grid-row:2">22</i><i class="d" style="grid-row:2">24</i></div><div class="sfpb"><i>25</i><i>26</i><i style="opacity:.6">27</i><i style="opacity:.6">28</i></div></div>
+    <div class="sub" style="margin-top:8px">Hover a port to see name, speed and VLAN · click to open</div></div>
+   <div class="two">
+    <div class="panel"><div class="ph3"><h3>Traffic · 24 h</h3><span class="sub">In 6.0 kbps · Out 16.4 kbps</span></div>
+     <svg viewBox="0 0 500 150" preserveAspectRatio="none" style="width:100%;height:150px"><rect width="500" height="150" fill="#fff"/>
+      <g fill="#2f6fde">
+<rect x="2.0" y="93.47663371837959" width="8" height="47" rx="2" opacity=".85"/>
+<rect x="14.5" y="102.77837760384989" width="8" height="37" rx="2" opacity=".85"/>
+<rect x="27.0" y="82.27592301725232" width="8" height="58" rx="2" opacity=".85"/>
+<rect x="39.5" y="99.15194104383127" width="8" height="41" rx="2" opacity=".85"/>
+<rect x="52.0" y="105.3439433024287" width="8" height="35" rx="2" opacity=".85"/>
+<rect x="64.5" y="81.88862898604476" width="8" height="58" rx="2" opacity=".85"/>
+<rect x="77.0" y="45.743146983859674" width="8" height="94" rx="2" opacity=".85"/>
+<rect x="89.5" y="53.968335395293394" width="8" height="86" rx="2" opacity=".85"/>
+<rect x="102.0" y="56.438617824619314" width="8" height="84" rx="2" opacity=".85"/>
+<rect x="114.5" y="94.46502770167777" width="8" height="46" rx="2" opacity=".85"/>
+<rect x="127.0" y="72.43239942776304" width="8" height="68" rx="2" opacity=".85"/>
+<rect x="139.5" y="90.63221495909849" width="8" height="49" rx="2" opacity=".85"/>
+<rect x="152.0" y="97.91348295002418" width="8" height="42" rx="2" opacity=".85"/>
+<rect x="164.5" y="102.56716952979289" width="8" height="37" rx="2" opacity=".85"/>
+<rect x="177.0" y="94.99196971947585" width="8" height="45" rx="2" opacity=".85"/>
+<rect x="189.5" y="45.07670580003577" width="8" height="95" rx="2" opacity=".85"/>
+<rect x="202.0" y="51.975596585510644" width="8" height="88" rx="2" opacity=".85"/>
+<rect x="214.5" y="53.534335730837356" width="8" height="86" rx="2" opacity=".85"/>
+<rect x="227.0" y="53.96865130199237" width="8" height="86" rx="2" opacity=".85"/>
+<rect x="239.5" y="96.4595067386532" width="8" height="44" rx="2" opacity=".85"/>
+<rect x="252.0" y="88.31050298903251" width="8" height="52" rx="2" opacity=".85"/>
+<rect x="264.5" y="66.11170783108089" width="8" height="74" rx="2" opacity=".85"/>
+<rect x="277.0" y="58.767370378489744" width="8" height="81" rx="2" opacity=".85"/>
+<rect x="289.5" y="50.17461494060569" width="8" height="90" rx="2" opacity=".85"/>
+<rect x="302.0" y="48.39644740471604" width="8" height="92" rx="2" opacity=".85"/>
+<rect x="314.5" y="103.92972231555547" width="8" height="36" rx="2" opacity=".85"/>
+<rect x="327.0" y="67.59036813960842" width="8" height="72" rx="2" opacity=".85"/>
+<rect x="339.5" y="62.98089804384688" width="8" height="77" rx="2" opacity=".85"/>
+<rect x="352.0" y="74.58323570027093" width="8" height="65" rx="2" opacity=".85"/>
+<rect x="364.5" y="97.55468780314509" width="8" height="42" rx="2" opacity=".85"/>
+<rect x="377.0" y="76.84884786903984" width="8" height="63" rx="2" opacity=".85"/>
+<rect x="389.5" y="103.74576549142267" width="8" height="36" rx="2" opacity=".85"/>
+<rect x="402.0" y="44.57881452700643" width="8" height="95" rx="2" opacity=".85"/>
+<rect x="414.5" y="49.416108087044165" width="8" height="91" rx="2" opacity=".85"/>
+<rect x="427.0" y="71.66527912890623" width="8" height="68" rx="2" opacity=".85"/>
+<rect x="439.5" y="88.98279822986727" width="8" height="51" rx="2" opacity=".85"/>
+<rect x="452.0" y="46.379079740971946" width="8" height="94" rx="2" opacity=".85"/>
+<rect x="464.5" y="69.9343238819876" width="8" height="70" rx="2" opacity=".85"/>
+<rect x="477.0" y="48.2377932084847" width="8" height="92" rx="2" opacity=".85"/>
+<rect x="489.5" y="50.636913824345584" width="8" height="89" rx="2" opacity=".85"/>
+      </g><polyline fill="none" stroke="#c9a227" stroke-width="2.2" points="0,110 60,104 120,100 180,92 240,96 300,84 360,88 420,78 500,80"/></svg></div>
+    <div class="panel"><div class="ph3"><h3>Environment</h3><span class="pill warn">Power: unknown</span></div>
+     <div class="mini3"><div><span class="sub">Humidity</span><b>30 %</b></div><div><span class="sub">Voltage</span><b>12.0 V</b></div><div><span class="sub">Fans</span><b style="color:var(--ok)">9/9</b></div></div>
+     <div class="ph3" style="margin:16px 0 8px"><h3>Optics</h3></div>
+     <div class="mini3"><div><span class="sub">Gi0/25 Rx</span><b>-3.45</b></div><div><span class="sub">Gi0/26 Rx</span><b>-4.47</b></div><div><span class="sub">SFP temp</span><b>38 °C</b></div></div></div>
+   </div>
+   <div class="panel"><div class="ph3"><h3>Activity</h3><span class="sub" style="color:var(--info);font-weight:600">Open event log ›</span></div>
+    <div class="tl"><div><b>GigaEthernet0/28</b> went down <span class="sub">· 10:05</span></div><div><b>GigaEthernet0/27</b> went down <span class="sub">· 10:05</span></div><div><b>Port-aggregator1</b> went down <span class="sub">· 10:05</span></div><div class="i">Device rediscovered <span class="sub">· 10:01</span></div></div></div>
+  </main>
+ </div>
+ <div class="foot"><span>Telequill NMS · Alpha Bridge Technologies Pvt Ltd.</span><span>Design B – real data from device 41</span></div>
+</div><div class="mtabs"><a><span class="ico"></span>Home</a><a class="on"><span class="ico"></span>Devices</a><a><span class="ico"></span>Alerts</a><a><span class="ico"></span>Ports</a><a href="#menu"><span class="ico"></span>More</a></div>
+</body></html>
