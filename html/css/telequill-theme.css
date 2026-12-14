@@ -334,6 +334,15 @@ html:not(.dark) .widget-availability-service { margin-bottom: 8px; font-weight: 
 html:not(.dark) .widget-availability-host .label,
 html:not(.dark) .widget-availability-service .label { margin: 0 2px; }
 html:not(.dark) .label-border { border: 0 !important; }
+/* status bars (devices list, alerts, ports...) use label-* classes: keep them solid, not soft pills */
+html:not(.dark) .alert-status,
+html:not(.dark) .alert-status-small { border-radius: 4px; padding: 0; }
+html:not(.dark) .alert-status.label-success, html:not(.dark) .alert-status-small.label-success { background: var(--tq-ok); }
+html:not(.dark) .alert-status.label-danger, html:not(.dark) .alert-status-small.label-danger { background: var(--tq-crit); }
+html:not(.dark) .alert-status.label-warning, html:not(.dark) .alert-status-small.label-warning { background: var(--tq-warn); }
+html:not(.dark) .alert-status.label-info, html:not(.dark) .alert-status-small.label-info { background: var(--tq-info); }
+html:not(.dark) .alert-status.label-primary, html:not(.dark) .alert-status-small.label-primary { background: var(--tq-navy); }
+html:not(.dark) .alert-status.label-default, html:not(.dark) .alert-status-small.label-default { background: #9aa3b5; }
 /* dashboard editor bar */
 html:not(.dark) #dashboard-editor { margin: 6px 0 10px; }
 html:not(.dark) #dashboard-editor .btn-group.btn-lg { padding: 0; }
