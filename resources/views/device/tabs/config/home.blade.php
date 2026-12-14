@@ -9,188 +9,84 @@
 {{-- @php dd($data['api_token']); @endphp --}}
 
 <style>
-    .sysinfo-wrap {
-        margin-top: 20px;
-    }
-
-    .sysinfo-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 10px;
-        background: #fff;
-        border-radius: 10px;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-        padding: 16px 20px;
-        margin-bottom: 20px;
-    }
-
-    .sysinfo-header h3 {
-        margin: 0;
-        font-size: 20px;
-        font-weight: 700;
-        color: #2d3748;
-    }
-
-    .sysinfo-refresh-btn {
-        background: #2d3748;
-        color: #fff;
-        border: none;
-        border-radius: 6px;
-        padding: 8px 16px;
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: .02em;
-    }
-
-    .sysinfo-refresh-btn:hover {
-        background: #1a202c;
-        color: #fff;
-    }
-
-    .sysinfo-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 18px;
-        margin-bottom: 20px;
-    }
-
-    .sysinfo-card {
-        flex: 1 1 210px;
-        min-width: 210px;
-        background: #fff;
-        border-radius: 10px;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-        border-top: 4px solid var(--accent, #4e73df);
-        padding: 16px 18px;
-    }
-
-    .sysinfo-card-top {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-    }
-
-    .sysinfo-card-label {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: .04em;
-        text-transform: uppercase;
-        color: #8892a0;
-        margin-bottom: 8px;
-    }
-
-    .sysinfo-card-icon {
-        width: 30px;
-        height: 30px;
-        border-radius: 8px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: var(--accent, #4e73df);
-        color: #fff;
-        font-size: 13px;
-        opacity: .9;
-    }
-
-    .sysinfo-card-value {
-        font-size: 19px;
-        font-weight: 700;
-        color: #2d3748;
-        word-break: break-word;
-        line-height: 1.3;
-        margin-top: 2px;
-    }
-
-    .sysinfo-status { margin: 8px 2px 0; font-size: 12.5px; color: #6b7280; }
-    .sysinfo-status.live { color: #15803d; }
-    .sysinfo-status.failed { color: #b45309; }
-    .sysinfo-warn { margin-top: 6px; font-size: 12px; font-weight: 600; color: #b45309; }
-
-    .sysinfo-card-value.loading {
-        color: #b0b7c3;
-        font-weight: 500;
-        font-size: 14px;
-    }
+    /* Design C: navy hero (identity, uptime, status, refresh) + "Hardware & identity" list */
+    .sysinfo-wrap { margin-top: 4px; padding: 0; }
+    .sysinfo-c { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 14px; align-items: stretch; }
+    .sysinfo-hero { background: linear-gradient(150deg, #1b2552, #2a3a80); color: #fff; border-radius: 14px; padding: 22px; display: flex; flex-direction: column; }
+    .sysinfo-hero-label { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; font-weight: 800; color: #c9a227; }
+    .sysinfo-hero h2 { font-size: 24px; font-weight: 800; margin: 8px 0 4px; color: #fff; word-break: break-word; line-height: 1.25; }
+    .sysinfo-hero-sub { color: #c7cee8; font-size: 13px; }
+    .sysinfo-hero-sub b { color: #fff; font-weight: 600; }
+    .sysinfo-uptime { margin-top: 18px; background: rgba(255, 255, 255, .08); border-radius: 12px; padding: 14px 16px; }
+    .sysinfo-uptime span { color: #c7cee8; font-size: 12px; }
+    .sysinfo-uptime b { display: block; font-size: 22px; font-weight: 800; margin-top: 4px; color: #fff; }
+    .sysinfo-hero-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: auto; padding-top: 16px; }
+    .sysinfo-refresh-btn { background: #c9a227; color: #1b2552; border: 0; border-radius: 8px; padding: 8px 14px; font-size: 12.5px; font-weight: 800; }
+    .sysinfo-refresh-btn:hover { background: #d8b43a; color: #1b2552; }
+    /* status chip (the script sets class "sysinfo-status", "… live" or "… failed") */
+    .sysinfo-status { display: inline-block; border-radius: 10px; padding: 5px 11px; font-size: 12px; font-weight: 600; line-height: 1.4; background: rgba(255, 255, 255, .12); color: #dfe3f3; max-width: 100%; }
+    .sysinfo-status:empty { display: none; }
+    .sysinfo-status.live { background: rgba(61, 220, 132, .18); color: #7ef0b0; }
+    .sysinfo-status.failed { background: rgba(255, 193, 77, .18); color: #ffd27a; }
+    .sysinfo-list { background: #fff; border: 1px solid #e4e8f0; border-radius: 14px; padding: 6px 20px; }
+    .sysinfo-list h3 { font-size: 15px; font-weight: 800; color: #1c2333; margin: 0; padding: 14px 0 6px; }
+    .sysinfo-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e4e8f0; }
+    .sysinfo-row:last-child { border-bottom: 0; }
+    .sysinfo-row > span { color: #6b7386; white-space: nowrap; }
+    .sysinfo-row .val { text-align: right; min-width: 0; }
+    .sysinfo-row .val b { font-weight: 700; color: #1c2333; word-break: break-word; }
+    .sysinfo-copy { border: 0; background: none; color: #a3aabb; padding: 0 0 0 6px; cursor: pointer; }
+    .sysinfo-copy:hover { color: #1b2552; }
+    .sysinfo-card-value.loading, .sysinfo-row .loading { color: #b0b7c3 !important; font-weight: 500; }
+    .sysinfo-hero .loading { color: #8f99c2 !important; }
+    .sysinfo-warn { display: inline-block; margin-top: 6px; background: #fdf1dc; color: #9a6200; border-radius: 8px; padding: 4px 8px; font-size: 11.5px; font-weight: 700; }
+    @media (max-width: 991px) { .sysinfo-c { grid-template-columns: minmax(0, 1fr); } }
 </style>
-
 <div class="container-fluid sysinfo-wrap">
-    <div class="sysinfo-header">
-        <h3><i class="fa fa-info-circle" aria-hidden="true" style="color:#4e73df; margin-right:8px;"></i>System Information</h3>
-        <button type="button" class="sysinfo-refresh-btn" onclick="loadSystemInfo()">
-            <i class="fa fa-refresh" aria-hidden="true"></i> Refresh
-        </button>
-    </div>
-    <div class="sysinfo-status" id="sysinfo_status"></div>
-
-    <div class="sysinfo-grid">
-        <div class="sysinfo-card" style="--accent:#4e73df;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">Device Type</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-microchip" aria-hidden="true"></i></div>
+    <div class="sysinfo-c">
+        <div class="sysinfo-hero">
+            <div class="sysinfo-hero-label"><i class="fa fa-info-circle" aria-hidden="true"></i> System information</div>
+            <h2 class="sysinfo-card-value" id="device_type">{{ $device->hardware ?: '—' }}</h2>
+            <div class="sysinfo-hero-sub">Firmware <b class="sysinfo-card-value" id="firmware">{{ $device->version ?: '—' }}</b></div>
+            <div class="sysinfo-uptime">
+                <span><i class="fa fa-clock-o" aria-hidden="true"></i> Uptime</span>
+                <b class="sysinfo-card-value{{ $polledUptime === null ? ' loading' : '' }}" id="uptime">—</b>
             </div>
-            <div class="sysinfo-card-value" id="device_type">{{ $device->hardware ?: '—' }}</div>
+            <div class="sysinfo-hero-row">
+                <div class="sysinfo-status" id="sysinfo_status"></div>
+                <button type="button" class="sysinfo-refresh-btn" onclick="loadSystemInfo()">
+                    <i class="fa fa-refresh" aria-hidden="true"></i> Refresh
+                </button>
+            </div>
         </div>
 
-        <div class="sysinfo-card" style="--accent:#1cc88a;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">Firmware Version</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-code" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value" id="firmware">{{ $device->version ?: '—' }}</div>
-        </div>
-
-        <div class="sysinfo-card" style="--accent:#f6c23e;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">BIOS Version</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-cogs" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value loading" id="bios_version">—</div>
-        </div>
-
-        <div class="sysinfo-card" style="--accent:#e74a3b;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">Serial Num</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-barcode" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value" id="serial">{{ $device->serial ?: '—' }}</div>
-        </div>
-
-        <div class="sysinfo-card" style="--accent:#36b9cc;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">MAC Address</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-sitemap" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value loading" id="mac">—</div>
-        </div>
-
-        <div class="sysinfo-card" style="--accent:#4e73df;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">IP / Hostname</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-globe" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value" id="ip_address">{{ $device->hostname }}</div>
-        </div>
-
-        <div class="sysinfo-card" style="--accent:#6f42c1;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">Current Time</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-calendar" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value loading" id="current_time">—</div>
-            <div class="sysinfo-warn" id="clock_warn" style="display:none;"></div>
-        </div>
-
-        <div class="sysinfo-card" style="--accent:#6f42c1;">
-            <div class="sysinfo-card-top">
-                <div class="sysinfo-card-label">Uptime</div>
-                <div class="sysinfo-card-icon"><i class="fa fa-clock-o" aria-hidden="true"></i></div>
-            </div>
-            <div class="sysinfo-card-value{{ $polledUptime === null ? ' loading' : '' }}" id="uptime">—</div>
+        <div class="sysinfo-list">
+            <h3>Hardware &amp; identity</h3>
+            <div class="sysinfo-row"><span><i class="fa fa-barcode fa-fw" aria-hidden="true"></i> Serial number</span>
+                <div class="val"><b class="sysinfo-card-value" id="serial">{{ $device->serial ?: '—' }}</b><button type="button" class="sysinfo-copy" data-copy="serial" title="Copy"><i class="fa fa-copy"></i></button></div></div>
+            <div class="sysinfo-row"><span><i class="fa fa-sitemap fa-fw" aria-hidden="true"></i> MAC address</span>
+                <div class="val"><b class="sysinfo-card-value loading" id="mac">—</b><button type="button" class="sysinfo-copy" data-copy="mac" title="Copy"><i class="fa fa-copy"></i></button></div></div>
+            <div class="sysinfo-row"><span><i class="fa fa-cogs fa-fw" aria-hidden="true"></i> BIOS version</span>
+                <div class="val"><b class="sysinfo-card-value loading" id="bios_version">—</b></div></div>
+            <div class="sysinfo-row"><span><i class="fa fa-globe fa-fw" aria-hidden="true"></i> IP / hostname</span>
+                <div class="val"><b class="sysinfo-card-value" id="ip_address">{{ $device->hostname }}</b><button type="button" class="sysinfo-copy" data-copy="ip_address" title="Copy"><i class="fa fa-copy"></i></button></div></div>
+            <div class="sysinfo-row"><span><i class="fa fa-calendar fa-fw" aria-hidden="true"></i> Switch clock</span>
+                <div class="val"><b class="sysinfo-card-value loading" id="current_time">—</b><br><span class="sysinfo-warn" id="clock_warn" style="display:none;"></span></div></div>
         </div>
     </div>
 </div>
+<script>
+    // Copy buttons (serial, MAC, IP)
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.sysinfo-copy');
+        if (!btn) return;
+        var text = (document.getElementById(btn.dataset.copy) || {}).textContent || '';
+        if (!text.trim() || text.trim() === '—') return;
+        navigator.clipboard && navigator.clipboard.writeText(text.trim()).then(function () {
+            if (window.toastr) toastr.success('Copied ' + text.trim());
+        });
+    });
+</script>
 <script>
 (function () {
     const host = @json($device->hostname);

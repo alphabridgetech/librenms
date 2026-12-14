@@ -554,6 +554,75 @@ html:not(.dark) #dashboard-editor .btn-success { min-width: 42px; }
     .tq-b-two { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* ---------- Configuration – Design C (resources/views/telequill/device/tabs/configuration.blade.php) ---------- */
+.tqc { display: grid; grid-template-columns: 78px 240px minmax(0, 1fr); gap: 14px; align-items: start; margin: 4px 0 20px; }
+.tqc > * { min-width: 0; }
+.tqc-rail { background: linear-gradient(180deg, #1b2552, #2a3a80); border-radius: 14px; padding: 10px 6px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 10px; }
+.tqc-rail-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 2px; border: 0; border-radius: 10px; background: transparent; color: #c7cee8; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+.tqc-rail-btn .fa { font-size: 18px; color: inherit !important; }
+.tqc-rail-btn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.tqc-rail-btn.on { background: rgba(255, 255, 255, .14); color: #fff; box-shadow: inset 3px 0 0 #c9a227; }
+.tqc-rail-btn.on .fa { color: #c9a227 !important; }
+.tqc-list { background: #fff; border: 1px solid var(--tq-line, #ddd); border-radius: 12px; padding: 12px; position: sticky; top: 10px; max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; }
+.tqc-list-group { display: none; }
+.tqc-list-group.on { display: block; }
+.tqc-list-head { padding: 2px 8px 10px; }
+.tqc-list-head b { display: block; font-size: 15px; color: var(--tq-text, #333); }
+.tqc-list-head span { font-size: 11.5px; color: var(--tq-muted, #777); }
+.tqc-item, .tqc-item:visited { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: #3a4256 !important; text-decoration: none !important; }
+.tqc-item .fa { color: #b4bac8; }
+.tqc-item:hover { background: #f3f5f9; }
+.tqc-item.on { background: var(--tq-navy, #337ab7); color: #fff !important; font-weight: 700; }
+.tqc-item.on .fa { color: #c9a227; }
+.tqc-head { background: #fff; border: 1px solid var(--tq-line, #ddd); border-radius: 12px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; margin-bottom: 14px; }
+.tqc-head-main { flex: 1 1 380px; min-width: 0; }
+.tqc-crumb { font-size: 12px; color: var(--tq-muted, #777); }
+.tqc-crumb b { color: var(--tq-text, #333); }
+.tqc-head h1 { font-size: 21px; font-weight: 800; margin: 4px 0 6px; color: var(--tq-text, #333); }
+.tqc-caps { font-size: 12px; color: var(--tq-muted, #777); }
+.tqc-head-status { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-left: auto; }
+.tqc-chip { border-radius: 20px; padding: 4px 11px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tqc-chip .fa { font-size: 9px; vertical-align: 1px; margin-right: 3px; color: inherit !important; }
+.tqc-chip.ok { background: var(--tq-ok-soft, #dff0d8); color: var(--tq-ok, #3c763d); }
+.tqc-chip.crit { background: var(--tq-crit-soft, #f2dede); color: var(--tq-crit, #a94442); }
+.tqc-chip.warn { background: var(--tq-warn-soft, #fcf8e3); color: var(--tq-warn, #8a6d3b); }
+.tqc-chip.info { background: var(--tq-info-soft, #d9edf7); color: var(--tq-info, #31708f); }
+.tqc-recheck { font-size: 12px; font-weight: 600; }
+.tqc-polled { font-size: 11.5px; color: var(--tq-muted, #777); }
+/* the setting's own screen: tabs as a segmented control, cards, tables */
+html:not(.dark) .tqc-body > .nav-tabs, html:not(.dark) .tqc-body .nav-tabs:first-child { display: inline-flex; flex-wrap: wrap; gap: 2px; background: #e9ecf3; border: 0; border-radius: 10px; padding: 4px; margin-bottom: 14px; max-width: 100%; }
+html:not(.dark) .tqc-body .nav-tabs::before, html:not(.dark) .tqc-body .nav-tabs::after { display: none; }
+html:not(.dark) .tqc-body .nav-tabs > li { float: none; margin: 0; }
+html:not(.dark) .tqc-body .nav-tabs > li > a { border: 0 !important; border-radius: 8px !important; margin: 0 !important; padding: 7px 13px !important; font-weight: 600; color: var(--tq-muted) !important; background: transparent; box-shadow: none !important; }
+html:not(.dark) .tqc-body .nav-tabs > li > a:hover { background: rgba(255, 255, 255, .6); }
+html:not(.dark) .tqc-body .nav-tabs > li.active > a, html:not(.dark) .tqc-body .nav-tabs > li.active > a:hover, html:not(.dark) .tqc-body .nav-tabs > li.active > a:focus { background: #fff !important; color: var(--tq-navy) !important; box-shadow: 0 1px 3px rgba(0, 0, 0, .08) !important; }
+html:not(.dark) .tqc-body .table { background: #fff; }
+html:not(.dark) .tqc-body .table > thead > tr > th { background: #fafbfd; }
+html:not(.dark) .tqc-body .alert { border-radius: 12px; }
+@media (max-width: 1199px) {
+    .tqc { grid-template-columns: 78px minmax(0, 1fr); }
+    .tqc-list { grid-column: 2; grid-row: 1; position: static; max-height: none; display: block; }
+    .tqc-list-group.on { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .tqc-list-head { width: 100%; padding: 0 6px 6px; }
+    .tqc-item { padding: 6px 12px; background: #f3f5f9; border-radius: 20px; }
+    .tqc-item .fa { display: none; }
+    .tqc-content { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+    .tqc { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .tqc-rail { flex-direction: row; overflow-x: auto; position: static; padding: 6px; scrollbar-width: none; }
+    .tqc-rail::-webkit-scrollbar { display: none; }
+    .tqc-rail-btn { flex: none; min-width: 72px; }
+    .tqc-rail-btn.on { box-shadow: inset 0 -3px 0 #c9a227; }
+    .tqc-list { grid-column: 1; grid-row: auto; padding: 8px; }
+    .tqc-list-group.on { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .tqc-list-head { display: none; }
+    .tqc-item { flex: none; white-space: nowrap; }
+    .tqc-head { padding: 14px 16px; }
+    .tqc-head h1 { font-size: 18px; }
+    .tqc-head-status { align-items: flex-start; margin-left: 0; }
+}
+
 /* ---------- tablet: use the ☰ menu until the full menu fits (Bootstrap only does this below 768px) ---------- */
 /* Bootstrap's own navbar rules live in the "components" layer of app.css; layered !important beats
    unlayered !important, so these overrides must be in the same layer. */

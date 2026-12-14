@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design A</title><link rel="stylesheet" href="../layout/theme.css"></head><body><span id="menu"></span><div class="top">
+  <a href="#menu" class="burger">☰</a>
+  <img class="logo" src="../layout/logo.svg" alt="Telequill">
+  <div class="nav"><span class="ni"><span class="ico"></span>Overview <span class=car>▾</span></span><span class="ni active"><span class="ico"></span>Devices <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Maps <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Ports <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Health <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Services <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Chatbot</span><span class="ni"><span class="ico"></span>Backup</span><span class="ni"><span class="ico"></span>Alerts <span class=car>▾</span></span></div>
+  <div class="search">Global search…</div>
+  <div class="round" title="Mute alarm sound">🔊</div>
+  <div class="round">!<b>18</b></div>
+  <div class="round">⚙</div>
+  <div class="avatar">KV</div>
+</div>
+
+<style>
+.dband{background:linear-gradient(160deg,#1b2552,#2a3a80);color:#fff;border-radius:14px;padding:14px 18px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.dband .lg{width:46px;height:46px;border-radius:11px;background:#fff;display:grid;place-items:center;color:#c9a227;font-weight:800}
+.dband h2{font-size:18px}.dband .s{color:#c7cee8;font-size:12px;margin-top:2px}
+.dband .on{background:rgba(61,220,132,.18);color:#7ef0b0;border-radius:20px;padding:3px 10px;font-size:11.5px;font-weight:700;margin-left:8px}
+.dband .f{display:flex;gap:20px;margin-left:12px;font-size:12px;color:#aeb6d4}.dband .f b{display:block;color:#fff;font-weight:600}
+.dband .bt{margin-left:auto;display:flex;gap:6px}.dband .bt span{background:rgba(255,255,255,.12);border-radius:8px;padding:7px 12px;font-weight:600;font-size:12px}.dband .bt span.g{background:#c9a227;color:#1b2552}
+.ptabs{display:flex;gap:5px;margin:12px 0 14px;overflow:hidden}.ptabs a{padding:6px 12px;border:1px solid var(--line);border-radius:20px;background:#fff;font-weight:600;font-size:12.5px;color:var(--muted);white-space:nowrap}.ptabs a.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.hdr{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 20px;display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.hdr .crumb2{font-size:12px;color:var(--muted)}.hdr .crumb2 b{color:var(--text)}
+.hdr h1{font-size:21px;margin:3px 0 3px}.hdr p{color:var(--muted);font-size:12.5px;max-width:620px}
+.hdr .st{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.chipok{background:var(--ok-soft);color:var(--ok);border-radius:20px;padding:4px 11px;font-size:12px;font-weight:700}
+.chipmut{color:var(--muted);font-size:11.5px}
+.seg{display:inline-flex;background:#e9ecf3;border-radius:10px;padding:4px;gap:2px;margin:14px 0 12px;max-width:100%;overflow:hidden}
+.seg a{padding:7px 13px;border-radius:8px;font-weight:600;font-size:12.5px;color:var(--muted);white-space:nowrap}.seg a.on{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card2{background:#fff;border:1px solid var(--line);border-radius:12px}
+.tb{display:flex;gap:10px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tb .add{background:var(--gold);color:var(--navy);border-radius:8px;padding:8px 14px;font-weight:700}
+.tb .srch{margin-left:auto;border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--muted);min-width:220px}
+.tb .pg{border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-weight:600}
+.tb .note{color:var(--muted);font-size:12px}
+table.t2{width:100%;border-collapse:collapse}.t2 th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:10px 16px;background:#fafbfd;border-bottom:1px solid var(--line)}
+.t2 td{padding:11px 16px;border-bottom:1px solid var(--line);font-size:13px}.t2 td .cb,.t2 th .cb{width:15px;height:15px;border:1.5px solid #c4cad6;border-radius:4px;display:inline-block;vertical-align:middle}
+.t2 .act{display:flex;gap:6px;justify-content:flex-end}.t2 .act span{border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-size:12px;font-weight:600}.t2 .act span.d{color:var(--crit);border-color:#f3c4c4}
+.ft{display:flex;align-items:center;gap:10px;padding:12px 16px;flex-wrap:wrap}.ft .pager2{display:flex;gap:4px}.ft .pager2 i{font-style:normal;border:1px solid var(--line);border-radius:7px;padding:4px 10px;font-weight:600}.ft .pager2 i.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.ft .bd{margin-left:auto;background:var(--crit-soft);color:var(--crit);border-radius:8px;padding:7px 12px;font-weight:700}
+.tips{margin-top:12px;background:var(--info-soft);color:#24489a;border-radius:12px;padding:12px 16px;font-size:12.5px;line-height:1.8}
+.tips code{background:#fff;border-radius:5px;padding:1px 6px;color:#b0306a}
+.mlabel{font-size:11px;color:var(--muted)}
+.lay>*{min-width:0}.card2{overflow-x:auto}
+@media(max-width:767px){.page{overflow-x:hidden}.dband .f,.dband .bt{display:none}.hdr h1{font-size:18px}.tb .note{order:5;width:100%}.tb .srch{order:3}.tb .pg{order:4}.t2 td,.t2 th{padding:10px 10px}.ptabs{overflow-x:auto}.hdr .st{margin-left:0;align-items:flex-start}.tb .srch{margin-left:0;min-width:0;flex:1}.t2 th:nth-child(4),.t2 td:nth-child(4){display:none}.seg{overflow-x:auto}}
+</style><style>
+.lay{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;align-items:start}
+.side{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;position:sticky;top:10px}
+.side .ttl{font-weight:800;font-size:15px;padding:4px 6px 10px}
+.side .sbox{border:1px solid var(--line);border-radius:8px;padding:8px 10px;color:var(--muted);font-size:12.5px;margin-bottom:8px}
+.grp{margin-top:6px}.grp .gh{display:flex;align-items:center;gap:8px;padding:8px 6px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.grp .gh i{width:22px;height:22px;border-radius:6px;background:var(--gold-soft);color:#8a6c0c;display:grid;place-items:center;font-style:normal;font-size:12px}
+.grp .gh em{margin-left:auto;font-style:normal;background:#eef1f6;border-radius:10px;padding:1px 7px;font-size:10.5px}
+.grp a{display:block;padding:7px 10px 7px 36px;border-radius:8px;font-size:13px;color:#3a4256}
+.grp a.on{background:var(--gold-soft);color:#7a5f09;font-weight:700;box-shadow:inset 3px 0 0 var(--gold)}
+.grp.closed a{display:none}
+.mtoggle{display:none}
+@media(max-width:767px){.lay{grid-template-columns:1fr}.side{display:none}.mtoggle{display:flex;justify-content:space-between;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-weight:700;margin-bottom:12px}}
+</style><div class="page"><div class="dband"><div class="lg">AS</div><div><h2>192.168.4.206 <span class="on">● Online · 4 d 19 h</span></h2><div class="s">ISPL · AS228T mother card</div></div>
+<div class="f"><div>Firmware<b>2.2.0D Build 171232</b></div><div>Serial<b>G20008058940</b></div><div>Last polled<b>14 Dec 11:32</b></div><div>Open alerts<b style="color:#ff9c9c">3</b></div></div>
+<div class="bt"><span class="g">Rediscover</span><span>Edit</span><span>Web</span><span>Config</span></div></div>
+<div class="ptabs"><a>Overview</a><a>Graphs</a><a>Health</a><a>Ports</a><a>VLANs</a><a>Inventory</a><a>Logs</a><a>Alerts</a><a>Alert Stats</a><a>Latency</a><a class="on">Configuration</a><a>Notes</a></div><div class="mtoggle">☰ Configuration menu · <span style="color:var(--muted)">VLAN Configuration ▾</span></div><div class="lay"><div class="side"><div class="ttl">Configuration</div><div class="sbox">🔍 Find a setting…</div><div class="grp"><div class="gh"><i>◎</i>General<em>1</em></div><a class="">Detail</a></div><div class="grp closed"><div class="gh"><i>✎</i>Basic Configuration<em>1</em></div><a class="">Hostname</a></div><div class="grp"><div class="gh"><i>⇄</i>L2 Configuration<em>17</em></div><a class="on">VLAN Configuration</a><a class="">MTU configuration</a><a class="">LLDP configuration</a><a class="">ARP configuration</a><a class="">BackupLink configuration</a><a class="">Port Channel</a><a class="">PDP configuration</a><a class="">MQTT configuration</a><a class="">GVRP Configuration</a><a class="">Private VLAN</a><a class="">DDM Configuration</a><a class="">IGMP Configuration</a><a class="">IPv6 MLD Snooping</a><a class="">DHCP Snooping</a><a class="">STP Configuration</a><a class="">Ring Protection</a><a class="">Multiple Ring Protection</a></div><div class="grp closed"><div class="gh"><i>⌘</i>L3 Configuration<em>8</em></div><a class="">VLAN Interfaces and IP Addresses</a><a class="">VLAN Interface IPv6</a><a class="">Static Route</a><a class="">IPv6 Route</a><a class="">DHCP Client</a><a class="">DHCP Server</a><a class="">IPv6 DHCP Client</a><a class="">IPv6 DHCP Server</a></div><div class="grp closed"><div class="gh"><i>▦</i>Port Configuration<em>10</em></div><a class="">Port Configuration</a><a class="">Rate Limit</a><a class="">Port Mirror</a><a class="">Keepalive</a><a class="">Loopback Detection</a><a class="">Cable Information</a><a class="">Port Filter</a><a class="">Storm Control</a><a class="">Port Protect Group</a><a class="">Port Security</a></div><div class="grp closed"><div class="gh"><i>⚙</i>System Management<em>5</em></div><a class="">System Software</a><a class="">NTP</a><a class="">Startup-Config</a><a class="">Port Config</a><a class="">Reboot</a></div></div><div><div class="hdr"><div><div class="crumb2">Configuration › L2 Configuration › <b>VLAN Configuration</b></div><h1>VLAN Configuration</h1>
+<p>Create, rename and delete VLANs on the switch, and set which ports carry them.</p>
+<div class="mlabel" style="margin-top:8px">AS228T mother card · Alphabridge Switch V1 · <b>1G</b> · 28 ports · firmware 2.2.0D Build 171232</div></div>
+<div class="st"><span class="chipok">● SSH connected · live</span><span class="chipmut">Read from the switch at 11:32:05</span></div></div><div class="seg"><a class="on">VLAN Configuration</a><a>VLAN Batch Configuration</a><a>Interface VLAN Attribute</a><a>Voice VLAN</a><a>Interface Voice VLAN</a></div>
+<div class="card2"><div class="tb"><span class="add">+ Add VLAN</span><span class="note">Showing last known data · refreshing in background…</span><span class="srch">Search VLAN ID or name…</span><span class="pg">10 ▾</span></div>
+<table class="t2"><tr><th style="width:40px"><span class="cb"></span></th><th>VLAN ID</th><th>VLAN name</th><th style="text-align:right">Actions</th></tr><tr><td><span class="cb"></span></td><td><b>1</b></td><td>Default</td><td><div class="act"><span>Edit</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>200</b></td><td>VLAN0200</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>222</b></td><td>VLAN0222</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>400</b></td><td>VLAN0400</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>2001</b></td><td>VLAN2001</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>2002</b></td><td>VLAN2002</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>2003</b></td><td>VLAN2003</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>2004</b></td><td>VLAN2004</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>2005</b></td><td>VLAN2005</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr><tr><td><span class="cb"></span></td><td><b>2008</b></td><td>VLAN2008</td><td><div class="act"><span>Edit</span><span class=d>Delete</span></div></td></tr></table>
+<div class="ft"><span class="mlabel">Showing 1–10 of 15 entries</span><div class="pager2"><i>‹</i><i class="on">1</i><i>2</i><i>›</i></div><span class="bd">Batch delete</span></div></div>
+<div class="tips">ⓘ The default VLAN cannot be deleted.<br>Click Edit to browse or reset a VLAN.<br>For 100+ VLANs use <code>show vlan</code> in the CLI.</div></div></div><div class="foot"><span>Telequill NMS · Alpha Bridge Technologies Pvt Ltd.</span><span>Design A – sample screen: VLAN Configuration</span></div></div></body></html>

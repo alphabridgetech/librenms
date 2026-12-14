@@ -112,17 +112,21 @@ class KunalApiController
     $hosts    = "{$this->pluginPath}/hosts/{$hostname}.yml";
 
     $yamlFile = "{$this->pluginPath}/output/{$hostname}_devicedetails.yml";
-    $startedAt = time();
+
+    // Remove the previous answer first: Ansible does not rewrite a file whose content is
+    // unchanged (e.g. the same error twice), so an old file could not be told apart from a
+    // fresh one. Whatever exists after the run is this run's answer.
+    if (file_exists($yamlFile)) {
+        @unlink($yamlFile);
+    }
 
     // Run Ansible
     $ansibleOutput = $this->runAnsible($playbook, $hosts);
 
-    // The playbook writes this file only when it reaches the switch. A file from
-    // an earlier run must not be returned as if it were fresh.
     clearstatcache(true, $yamlFile);
-    if (!file_exists($yamlFile) || filemtime($yamlFile) < $startedAt) {
+    if (!file_exists($yamlFile)) {
         return $this->error(
-            "Could not read system info from the switch (no fresh answer)",
+            "Could not read system info from the switch (the playbook gave no answer)",
             $ansibleOutput
         );
     }
@@ -149,10 +153,15 @@ class KunalApiController
     // When the switch can't be reached the playbook saves its error here
     // ("ERROR: timed out") instead of the "show version" output.
     if (str_starts_with($raw, 'ERROR')) {
-        return $this->error(
-            'The switch did not answer: ' . trim(substr($raw, strlen('ERROR')), ": \n"),
-            $ansibleOutput
-        );
+        $reason = trim(substr($raw, strlen('ERROR')), ": \n");
+        if (stripos($reason, 'authentication') !== false) {
+            return $this->error(
+                'SSH login to the switch failed (' . $reason . '). Check SSH User / SSH Password on the device Edit page.',
+                $ansibleOutput
+            );
+        }
+
+        return $this->error('The switch did not answer: ' . $reason, $ansibleOutput);
     }
 
     // ---------- Extract system info ----------
@@ -174,7 +183,7 @@ class KunalApiController
 
     "serial" => $this->extract(
         $raw,
-        'Serial num:([^,]+)'
+        'Serial num:\s*([^,\r\n]+)' // stop at a comma or the end of the line
     ),
 
     "mac" => $this->extract(
