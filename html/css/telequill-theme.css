@@ -799,3 +799,178 @@ html:not(.dark) .tqc-body .alert { border-radius: 12px; }
         line-height: 15px;
     }
 }
+
+/* ============================================================
+   Telequill — /devices filter toolbar responsiveness
+   Scoped to the devices search form (.devices-search-header) and its
+   container (.devices-headers-table-menu). Light mode only.
+   Desktop (>= 992px) is completely unchanged; this only stacks the
+   search + dropdowns + buttons on tablet/phone so nothing overflows.
+   ============================================================ */
+@media (max-width: 991px) {
+    html:not(.dark) .devices-headers-table-menu .pull-left,
+    html:not(.dark) .devices-headers-table-menu .pull-right {
+        float: none !important;
+        width: 100%;
+    }
+    html:not(.dark) .devices-search-header.form-inline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    html:not(.dark) .devices-search-header.form-inline .form-group {
+        display: flex;
+        flex: 1 1 46%;
+        min-width: 0;
+        margin: 0;
+        vertical-align: top;
+    }
+    html:not(.dark) .devices-search-header.form-inline .form-group:first-child {
+        flex-basis: 100%; /* search box full width */
+    }
+    html:not(.dark) .devices-search-header .form-control,
+    html:not(.dark) .devices-search-header .select2-container {
+        width: 100% !important;
+        min-width: 0;
+    }
+    html:not(.dark) .devices-search-header .btn {
+        flex: 1 1 30%;
+        margin: 4px 0 0;
+    }
+}
+@media (max-width: 480px) {
+    html:not(.dark) .devices-search-header.form-inline .form-group,
+    html:not(.dark) .devices-search-header .btn {
+        flex-basis: 100%; /* one per row on small phones */
+    }
+}
+
+/* ============================================================
+   Telequill — dark-mode fix for custom device components
+   The header mini-cards (.tq-b-graph) and the Configuration tab
+   panels (.tqc-list / .tqc-head) were given background:#fff
+   unconditionally, so in dark mode they stayed white with
+   washed-out text. These html.dark overrides give them dark
+   surfaces + readable text. Light mode is untouched.
+   ============================================================ */
+
+/* header mini graph cards (appear on every device tab) */
+html.dark .tq-b-graph { background: #2b313c; border: 1px solid #3a4150; }
+html.dark .tq-b-graph-title { color: #aab2c5; }
+
+/* Configuration tab — middle list panel */
+html.dark .tqc-list { background: #232832; border-color: #333a47; }
+html.dark .tqc-list-head b { color: #e6e8ee; }
+html.dark .tqc-list-head span { color: #9aa2b4; }
+html.dark .tqc-item, html.dark .tqc-item:visited { color: #c7cee0 !important; }
+html.dark .tqc-item .fa { color: #7f8aa3; }
+html.dark .tqc-item:hover { background: #2b313c; }
+/* .tqc-item.on keeps the navy highlight (already readable) */
+
+/* Configuration tab — content header card ("Detail") */
+html.dark .tqc-head { background: #232832; border-color: #333a47; }
+html.dark .tqc-head h1 { color: #e6e8ee; }
+html.dark .tqc-crumb { color: #9aa2b4; }
+html.dark .tqc-crumb b { color: #e6e8ee; }
+html.dark .tqc-caps { color: #aab2c5; }
+html.dark .tqc-polled { color: #9aa2b4; }
+
+/* mobile: the list items render as pills with a light bg — darken them too */
+@media (max-width: 1199px) {
+    html.dark .tqc-item { background: #2b313c; }
+}
+
+/* ------------------------------------------------------------
+   Telequill dark-mode fix (round 2): remaining white custom
+   surfaces + hover states that stayed white in dark mode.
+   ------------------------------------------------------------ */
+
+/* device tab-strip pills (Overview / Graphs / Health / Ports / ...) */
+html.dark .tq-b .tq-b-main > .nav-tabs > li > a { background: #2b313c; border-color: #3a4150 !important; color: #c7cee0; }
+html.dark .tq-b .tq-b-main > .nav-tabs > li > a:hover,
+html.dark .tq-b .tq-b-main > .nav-tabs > li > a:focus { background: #3a4150; color: #fff; border-color: #4a5365 !important; }
+/* active pill keeps the navy highlight (already defined, works in both modes) */
+
+/* Overview — status-ring cards + content cards */
+html.dark .tq-b-ring { background: #232832; border-color: #333a47; color: #e6e8ee !important; }
+html.dark .tq-b-ring span { color: #9aa2b4; }
+html.dark .tq-b-card { background: #232832; border-color: #333a47; }
+html.dark .tq-b-note, html.dark .tq-b-legend { color: #9aa2b4; }
+
+/* ------------------------------------------------------------
+   Telequill dark-mode fix (round 3): ring % values + environment
+   These stayed dark/light-on-light and were invisible in dark mode.
+   ------------------------------------------------------------ */
+
+/* status-ring centre numbers (CPU / Memory / Temperature / Ports) —
+   these are SVG <text>, so the colour is `fill`, not `color` */
+html.dark .tq-b-ring text { fill: #e6e8ee; }
+html.dark .tq-b-ring .trk { stroke: #3a4150; }
+
+/* Environment mini-boxes (Humidity / Voltage / Fans) were #f5f5f5 (light) */
+html.dark .tq-b-mini > div { background: #2b313c; }
+html.dark .tq-b-mini span, html.dark .tq-b-mini small { color: #9aa2b4; }
+
+/* grey status pill */
+html.dark .tq-b-pill.grey { background: #3a4150; color: #c7cee0; }
+
+/* status accents: readable green / red / link-blue on dark surfaces */
+html.dark .tq-b-good { color: #5fd08a !important; }
+html.dark .tq-b-bad  { color: #ff9c9c !important; }
+html.dark .tq-b-more { color: #6ea8fe !important; }
+
+/* ============================================================
+   Telequill dark-mode fix — /overview custom dashboard
+   (resources/views/overview/custom/telequill.blade.php).
+   The dashboard sets light --tq-* vars on .tq-dash and uses some
+   hardcoded light backgrounds. Re-point the vars + override the
+   hardcoded surfaces so the whole dashboard renders dark.
+   ============================================================ */
+html.dark .tq-dash {
+    --tq-bg: #1b1e24; --tq-line: #333a47; --tq-text: #e6e8ee; --tq-muted: #9aa2b4;
+    --tq-ok: #4fc47f; --tq-warn: #e0a94a; --tq-crit: #ef6b6b; --tq-info: #6ea8fe;
+    --tq-ok-soft: #14301f; --tq-warn-soft: #3a2e12; --tq-crit-soft: #3a1d1d;
+    --tq-info-soft: #16233a; --tq-gold-soft: #3a3214;
+}
+html.dark .tq-card { background: #232832; border-color: #333a47; }
+html.dark a.tq-card:hover { box-shadow: 0 2px 12px rgba(0, 0, 0, .45); }
+html.dark .tq-btn { background: #2b313c; border-color: #3a4150; color: #e6e8ee; }
+html.dark .tq-btn.tq-btn-primary { background: var(--tq-gold, #c9a227); border-color: var(--tq-gold, #c9a227); color: #1b2552 !important; }
+html.dark .tq-bar, html.dark .tq-mini { background: #333a47; }
+html.dark .tq-tabs { background: #2b313c; }
+html.dark .tq-tabs a.on { background: #3a4150; color: #fff; }
+html.dark .tq-table td { border-bottom-color: #2e343f; }
+html.dark .tq-alert { border-bottom-color: #2e343f; }
+html.dark .tq-gold { color: #d8b84a; }
+
+/* ============================================================
+   Telequill dark-mode fix — stat-card counts on custom pages
+   (SFP Inventory, Backup, …). These use Tailwind text utilities
+   (tw:text-gray-800 for the number, tw:text-gray-500 for the
+   label) with fixed light-mode colours, so the counts vanished
+   on dark panels. Lift them inside panels only.
+   ============================================================ */
+html.dark .panel .tw\:text-gray-900,
+html.dark .panel .tw\:text-gray-800 { color: #e6e8ee !important; }
+html.dark .panel .tw\:text-gray-700 { color: #cdd3e0 !important; }
+html.dark .panel .tw\:text-gray-600,
+html.dark .panel .tw\:text-gray-500 { color: #9aa2b4 !important; }
+
+/* ============================================================
+   Telequill dark-mode fix — form inputs
+   .form-control was only themed for light mode (html:not(.dark)),
+   so in dark mode inputs fell back to Bootstrap white. Mirror the
+   light rule with a dark variant so inputs match the dark theme.
+   ============================================================ */
+html.dark .form-control {
+    background-color: #2b313c !important;
+    border-color: #3a4150;
+    color: #e6e8ee;
+    box-shadow: none;
+}
+html.dark .form-control::placeholder { color: #8a93a3; }
+html.dark .form-control:focus {
+    border-color: var(--tq-gold, #c9a227);
+    box-shadow: 0 0 0 3px rgba(201, 162, 39, .18);
+}
+html.dark .input-group-addon { background: #2b313c; border-color: #3a4150; color: #c7cee0; }
