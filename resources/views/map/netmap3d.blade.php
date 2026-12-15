@@ -10,6 +10,10 @@
                 <span class="text-muted" style="font-size:12px;margin-right:10px;">
                     {{ __('Scroll to zoom · double-click a switch to zoom in · drag to rotate') }}
                 </span>
+                <label for="tq3d-highlight" class="text-muted" style="font-size:12px;font-weight:normal;margin-right:4px;">{{ __('Highlight node') }}</label>
+                <select id="tq3d-highlight" class="input-sm" style="margin-right:8px;">
+                    <option value="">{{ __('None') }}</option>
+                </select>
                 <a href="{{ url('map') }}" class="btn btn-sm btn-default">
                     <i class="fa fa-arrow-left"></i> {{ __('2D map') }}
                 </a>
@@ -234,11 +238,13 @@ function postJson(url, payload) {
     // Nodes first, so we know each port's real world position for wiring
     const pickables = [];
     const portWorld = {};
+    const swById = {};
     ids.forEach(id => {
         const sw = buildSwitch(id);
         sw.position.copy(pos[id]);
         sw.lookAt(0, pos[id].y, 0);
         sw.userData.deviceName = dev[id].sname;
+        swById[id] = sw;
         scene.add(sw);
         sw.updateMatrixWorld(true);
         portWorld[id] = {};
@@ -351,6 +357,39 @@ function postJson(url, payload) {
         while (o && o.userData.deviceId === undefined) { o = o.parent; }
         return o ? o.userData.deviceId : null;
     }
+
+    // Highlight a switch: a glowing gold box around it + fly the camera in
+    let highlightObj = null;
+    function highlightNode(id) {
+        if (highlightObj) { scene.remove(highlightObj); highlightObj.geometry.dispose(); highlightObj.material.dispose(); highlightObj = null; }
+        if (!id || !swById[id]) { return; }
+        const sw = swById[id];
+        const box = new THREE.Box3().setFromObject(sw);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        const geo = new THREE.BoxGeometry(size.x * 1.12, size.y * 1.7, size.z * 1.35);
+        const mat = new THREE.MeshBasicMaterial({
+            color: 0xffd54a, transparent: true, opacity: 0.2,
+            blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        highlightObj = new THREE.Mesh(geo, mat);
+        highlightObj.position.copy(center);
+        highlightObj.renderOrder = 0;
+        scene.add(highlightObj);
+        focusOnSwitch(id);
+    }
+
+    // Populate the Highlight-node dropdown (devices sorted by name)
+    const hlSel = document.getElementById('tq3d-highlight');
+    if (hlSel) {
+        ids.slice().sort((a, b) => (dev[a].sname || '').localeCompare(dev[b].sname || ''))
+            .forEach(id => {
+                const o = document.createElement('option');
+                o.value = id; o.textContent = dev[id].sname;
+                hlSel.appendChild(o);
+            });
+        hlSel.addEventListener('change', () => highlightNode(hlSel.value));
+    }
     let clickTimer = null;
     renderer.domElement.addEventListener('pointerdown', e => { downXY = [e.clientX, e.clientY]; });
     renderer.domElement.addEventListener('pointerup', e => {
@@ -375,6 +414,9 @@ function postJson(url, payload) {
             camera.position.lerp(flyCamPos, 0.12);
             controls.target.lerp(flyTarget, 0.12);
             if (camera.position.distanceTo(flyCamPos) < 0.6) { flyCamPos = null; flyTarget = null; }
+        }
+        if (highlightObj) {
+            highlightObj.material.opacity = 0.16 + 0.12 * (0.5 + 0.5 * Math.sin(Date.now() / 300));
         }
         controls.update();
         renderer.render(scene, camera);

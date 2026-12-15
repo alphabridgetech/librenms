@@ -23,17 +23,19 @@ class NetMap3dController extends Controller
 
         $devices = Device::with(['ports' => function ($q) use ($physical) {
             $q->whereIn('ifType', $physical)->orderBy('ifIndex');
-        }])->get(['device_id', 'hardware', 'sysName']);
+        }])->get(['device_id', 'hardware', 'sysName', 'status']);
 
         $portMap = [];
         $modelMap = [];
         foreach ($devices as $d) {
             $list = [];
+            // A down device is no longer polled, so its ports keep a stale
+            // ifOperStatus of 'up'. Treat every port of a down device as inactive.
             foreach ($d->ports as $p) {
                 preg_match('/(\d+)\s*$/', $p->ifName ?? $p->ifDescr ?? '', $m);
                 $list[] = [
                     'num' => isset($m[1]) ? (int) $m[1] : (int) $p->ifIndex,
-                    'up' => $p->ifOperStatus === 'up',
+                    'up' => $d->status && $p->ifOperStatus === 'up',
                     'name' => $p->ifName ?: $p->ifDescr,
                 ];
             }
