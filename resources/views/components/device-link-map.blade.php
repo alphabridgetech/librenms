@@ -14,41 +14,49 @@
  
 
    @if($device->ports && $device->ports->count())
-   <div class="tw:border-b tw:font-semibold mb-2">
-        Ports
-    </div>
-    <div class="tw:flex tw:flex-wrap" style="width: 600px;margin-top: 7px;">
-        @foreach($device->ports as $port)
-            @php
-                // Shorten ifName
-                $shortName = preg_replace([
-                    '/GigabitEthernet/', 
-                    '/FastEthernet/',
-                    '/TenGigabitEthernet/',
-                    '/Ethernet/'
-                ], [
-                    'g', 
-                    'f',
-                    'tg',
-                    'e'
-                ], $port->ifName);
-            @endphp
-
-            <div class="tw:flex tw:flex-col tw:items-center tw:mx-1 tw:my-1">
-                <!-- Short Name Label -->
-                <div style="font-size:9px; line-height:1; margin-bottom:2px;">
-                    {{ $shortName }}
-                </div>
-                
-                <!-- Box -->
-                <div class="border rounded"
-                     style="width:40px;height:40px;font-size:7px;line-height:1;padding:2px;text-transform:lowercase;overflow:hidden; margin:5px 5px 5px 5px;
-                            @if($port->ifOperStatus == 'up') background-color:#91D250;color:white;
-                            @else background-color:#A5A5A5;color:white; @endif"
-                     title="{{ $port->ifDescr }}">
-                </div>
+    @php
+        // Telequill switch faceplate: physical ports only, laid out in two rows
+        // (even port numbers on top, odd on the bottom). Per-port green/grey; if the
+        // whole switch is down, every port shows red.
+        $tqDevDown = ! $device->status;
+        $tqPhysical = ['ethernetCsmacd', 'gigabitEthernet', 'fastEther', 'fastEtherFX', 'infiniband'];
+        $tqPorts = $device->ports->filter(function ($p) use ($tqPhysical) {
+            return in_array($p->ifType, $tqPhysical, true);
+        });
+        if ($tqPorts->isEmpty()) {
+            $tqPorts = $device->ports; // fallback: show all if no physical ports detected
+        }
+        $tqPorts = $tqPorts->map(function ($p) {
+            preg_match('/(\d+)\s*$/', $p->ifName ?? $p->ifDescr ?? '', $m);
+            return (object) [
+                'num'   => isset($m[1]) ? (int) $m[1] : (int) $p->ifIndex,
+                'up'    => $p->ifOperStatus === 'up',
+                'descr' => $p->ifDescr,
+            ];
+        })->sortBy('num')->values();
+        $tqTop = $tqPorts->filter(fn ($p) => $p->num % 2 === 0)->values();
+        $tqBot = $tqPorts->filter(fn ($p) => $p->num % 2 === 1)->values();
+    @endphp
+    <div class="tq-face {{ $tqDevDown ? 'tq-face-down' : '' }}">
+        <div class="tq-face-model">{{ $device->hardware ?: $device->displayName() }}@if($tqDevDown) &middot; {{ __('Down') }}@endif</div>
+        <div class="tq-face-rows">
+            <div class="tq-face-row">
+                @foreach($tqTop as $p)
+                    <div class="tq-face-port">
+                        <div class="tq-face-num">{{ $p->num }}</div>
+                        <div class="tq-face-jack {{ $tqDevDown ? 'j-red' : ($p->up ? 'j-up' : 'j-down') }}" title="{{ $p->descr }}"></div>
+                    </div>
+                @endforeach
             </div>
-        @endforeach
+            <div class="tq-face-row">
+                @foreach($tqBot as $p)
+                    <div class="tq-face-port">
+                        <div class="tq-face-jack {{ $tqDevDown ? 'j-red' : ($p->up ? 'j-up' : 'j-down') }}" title="{{ $p->descr }}"></div>
+                        <div class="tq-face-num">{{ $p->num }}</div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
     </div>
 @endif
 
