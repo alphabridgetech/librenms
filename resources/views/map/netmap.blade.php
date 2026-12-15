@@ -11,6 +11,14 @@
 &nbsp;<big><b>{{ $group_name }}</b></big>
 @endif
 <div class="pull-right">
+    {{ __('Layout') }}
+    <select name="map_layout" id="map_layout" class="input-sm" onChange="applyMapLayout(this.value)">
+        <option value="mesh">{{ __('Mesh (force)') }}</option>
+        <option value="hierarchical">{{ __('Hierarchical') }}</option>
+        <option value="weathermap">{{ __('Weathermap') }}</option>
+        <option value="3d">{{ __('3D view') }}</option>
+    </select>
+    &nbsp;&nbsp;
     Highlight Node
     <select name="highlight_node" id="highlight_node" class="input-sm" onChange="highlightSelectedNode()";>
         <option value="0">None</option>
@@ -48,6 +56,33 @@
     var network_edges = new vis.DataSet({queue: {delay: 100}});
     var network;
     var node_highlight_style = @json($highlight_style);
+
+    // Telequill: switch the topology layout live (mesh = force/default, hierarchical, weathermap)
+    function applyMapLayout(mode) {
+        if (mode === '3d') { window.location.href = '{{ url('map3d') }}'; return; }
+        try { localStorage.setItem('tq_map_layout', mode); } catch (e) {}
+        if (!network) { return; }
+        if (mode === 'hierarchical') {
+            network.setOptions({
+                layout: { hierarchical: { enabled: true, direction: 'UD', sortMethod: 'hubsize', levelSeparation: 130, nodeSpacing: 150, treeSpacing: 180 } },
+                physics: { enabled: false },
+                edges: { smooth: { enabled: true, type: 'cubicBezier', forceDirection: 'vertical', roundness: 0.5 } }
+            });
+        } else if (mode === 'weathermap') {
+            network.setOptions({
+                layout: { hierarchical: { enabled: false } },
+                physics: { enabled: false },
+                edges: { smooth: false }
+            });
+        } else { // mesh (force) - default
+            network.setOptions({
+                layout: { hierarchical: { enabled: false } },
+                physics: { enabled: true },
+                edges: { smooth: { enabled: true, type: 'dynamic' } }
+            });
+            network.stabilize();
+        }
+    }
 
     var highlightSavedId = null;
     function highlightSelectedNode() {
@@ -219,6 +254,12 @@
             var container = document.getElementById('visualization');
             var options = {!! $options !!};
             network = new vis.Network(container, {nodes: network_nodes, edges: network_edges, stabilize: true}, options);
+
+            // Telequill: apply the saved topology layout (default = mesh / force)
+            var tqSavedLayout = null;
+            try { tqSavedLayout = localStorage.getItem('tq_map_layout'); } catch (e) {}
+            if (tqSavedLayout) { $('#map_layout').val(tqSavedLayout); }
+            applyMapLayout($('#map_layout').val() || 'mesh');
 
             network.on('click', function (properties) {
                 let cur_highlighted = $('#highlight_node').val();

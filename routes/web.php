@@ -347,6 +347,7 @@ Route::middleware(['auth', 'license'])->group(function () {
     Route::get('fullscreenmap', [Maps\FullscreenMapController::class, 'fullscreenMap']);
     Route::get('availability-map', [Maps\AvailabilityMapController::class, 'availabilityMap']);
     Route::get('map/{vars?}', [Maps\NetMapController::class, 'netMap']);
+    Route::get('map3d/{vars?}', [\App\Http\Controllers\Telequill\NetMap3dController::class, 'show'])->name('map3d')->where('vars', '.*');
     Route::prefix('maps')->group(function () {
         Route::resource('custom', CustomMapController::class, ['as' => 'maps'])
             ->parameters(['custom' => 'map'])->except('create');
