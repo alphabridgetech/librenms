@@ -985,7 +985,8 @@ html.dark .input-group-addon { background: #2b313c; border-color: #3a4150; color
     border-radius: 10px;
     padding: 12px 14px 10px;
     margin: 8px 0;
-    display: inline-block;
+    display: block;          /* own line, below the title text */
+    width: fit-content;
 }
 .tq-face-model {
     font-size: 11px;
