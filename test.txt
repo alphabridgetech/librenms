@@ -1,2 +1,3 @@
 test ok
 php artisan translation:generate
+ok
