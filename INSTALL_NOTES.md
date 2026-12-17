@@ -19,22 +19,13 @@ docker exec telequill sh -c 'cd /opt/librenms && lnms maintenance:fetch-ouis'
 
 Verified on 2026-12-15: ran successfully (59111 OUIs) and `/tool/oui-lookup` then showed the search form.
 
-## 2. Telequill theme
+## 2. Telequill theme (automatic)
 
-The theme loads automatically from `config.d/telequill-theme.php`, which sets
-`webui.custom_css` to `css/telequill-theme.css?v=...`. A plain `git pull` brings the design;
-no database setting is needed.
-
-- After every edit to `html/css/telequill-theme.css`, change the `?v=` value in
-  `config.d/telequill-theme.php` so browsers refetch the file.
-- If the design is missing on a machine, check that `webui.custom_css` is not set to something
-  else in the database (a database value overrides the file), then hard-refresh (Ctrl+Shift+R).
-- Device pages use view copies in `resources/views/telequill/` (registered in `bootstrap/providers.php`).
-  After a pull, clear the caches:
-
-```bash
-docker exec telequill sh -c 'cd /opt/librenms && php artisan view:clear && php artisan config:cache && pkill -USR2 php-fpm'
-```
+`config.d/telequill-theme.php` loads the design on every request: it adds `css/telequill-theme.css`
+(with `?v=` = the file's modified time, so no manual version bump) and puts the page templates in
+`resources/views/telequill/` ahead of the stock ones. It does not depend on the database setting
+`webui.custom_css`, the Laravel config cache or the provider cache, so a plain `git pull` is enough
+and no commands are needed. Compiled views refresh by themselves within about a minute.
 
 ## 3. Network scan interval (automatic subnet scan)
 
