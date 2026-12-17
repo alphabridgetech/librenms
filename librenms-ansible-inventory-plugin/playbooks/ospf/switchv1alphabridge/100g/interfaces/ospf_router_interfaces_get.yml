@@ -1,0 +1,423 @@
+# ==========================================
+# ospf_router_interfaces_get.yml
+# Created on Nov 27, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Get OSPF Router Interfaces
+# =============================================================================
+#
+# Description:
+# Reads OSPF interface configuration from `show ip ospf configuration interface json`
+# and formats the fields displayed in the OSPF Interfaces GUI table.
+#
+# GUI Fields:
+#   Interface, Instance ID, Area, VPN, Priority, Network, Cost, MTU Ignore,
+#   Hello Interval, Dead Interval, Re-transmit Interval, Transmit Delay,
+#   Auth Type
+#
+# Command:
+#   show ip ospf configuration interface json
+#
+# Output:
+#   output/<switch_ip>_ospf_router_interfaces_get.yml
+# =============================================================================
+
+- name: Get OSPF router interfaces
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for OSPF router interfaces get
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ospf_router_interfaces_get_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+|bad parameter|'
+              r'too many parameters)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+          NETWORK_DISPLAY_MAP = {
+              "loopback": "Loopback",
+              "broadcast": "Broadcast",
+              "point-to-point": "Point-to-Point",
+              "p2p": "Point-to-Point",
+              "non-broadcast": "Non-Broadcast",
+              "nbma": "Non-Broadcast",
+              "point-to-multipoint": "Point-to-Multipoint",
+              "p2mp": "Point-to-Multipoint"
+          }
+
+          AUTH_DISPLAY_MAP = {
+              "": "No Auth",
+              "none": "No Auth",
+              "noauth": "No Auth",
+              "no-auth": "No Auth",
+              "simple": "Simple",
+              "md5": "MD5",
+              "message-digest": "MD5"
+          }
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through pagination until the prompt returns.
+          # A space advances the pager at each --more-- prompt.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=60):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse JSON object from OSPF interface show output.
+          # --------------------------------------------------------------
+          def parse_json_object(output, label):
+              clean = ANSI_RE.sub("", output).replace("\r", "")
+              clean = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', "", clean)
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              object_start = re.search(r'(?m)^[ \t]*[\{\[]', clean)
+              if object_start is None:
+                  raise ValueError(f"{label} JSON object was not found")
+              try:
+                  result, _ = json.JSONDecoder().raw_decode(
+                      clean, object_start.start()
+                  )
+              except json.JSONDecodeError as exc:
+                  # If pager/syslog text damaged the outer separators, recover
+                  # complete keyed interface records individually.
+                  result = {}
+                  decoder = json.JSONDecoder()
+                  record_pattern = re.compile(r'"([^"\\]+)"\s*:\s*(\{)')
+                  for match in record_pattern.finditer(clean, object_start.start()):
+                      name = match.group(1)
+                      try:
+                          record, _ = decoder.raw_decode(clean, match.start(2))
+                      except json.JSONDecodeError:
+                          continue
+                      if isinstance(record, dict):
+                          result[name] = record
+                  if not result:
+                      raise ValueError(
+                          f"Unable to parse {label} JSON after pager/log cleanup "
+                          f"(JSON error at line {exc.lineno}, column {exc.colno})"
+                      ) from exc
+              if isinstance(result, list) and not result:
+                  return {}
+              if not isinstance(result, dict):
+                  raise ValueError(f"{label} command did not return a JSON object")
+              return result
+
+
+          def get_value(details, aliases, default=""):
+              if not isinstance(details, dict):
+                  return default
+              normalized = {
+                  re.sub(r"[^a-z0-9]", "", str(key).lower()): value
+                  for key, value in details.items()
+              }
+              for alias in aliases:
+                  key = re.sub(r"[^a-z0-9]", "", alias.lower())
+                  if key in normalized and normalized[key] is not None:
+                      return normalized[key]
+              return default
+
+
+          def format_network(value):
+              raw = str(value or "").strip()
+              if not raw:
+                  return ""
+              key = raw.lower()
+              if key in NETWORK_DISPLAY_MAP:
+                  return NETWORK_DISPLAY_MAP[key]
+              return raw.replace("-", " ").title()
+
+
+          def format_mtu_ignore(value):
+              if isinstance(value, bool):
+                  return "Yes" if value else "No"
+              text = str(value or "").strip().lower()
+              if text in ("true", "yes", "1", "enable", "enabled"):
+                  return "Yes"
+              return "No"
+
+
+          def format_auth_type(details):
+              raw = str(get_value(
+                  details, ("auth", "auth-type", "authType", "authentication"), ""
+              )).strip().lower()
+              if raw in AUTH_DISPLAY_MAP:
+                  return AUTH_DISPLAY_MAP[raw]
+              return raw.title()
+
+
+          # --------------------------------------------------------------
+          # Format OSPF interface JSON records into GUI table rows.
+          # --------------------------------------------------------------
+          def parse_interface_config(interface_output):
+              interface_data = parse_json_object(
+                  interface_output, "OSPF interface configuration"
+              )
+
+              interfaces = []
+              for interface_name, details in interface_data.items():
+                  if not isinstance(details, dict):
+                      continue
+
+                  instance_id = get_value(
+                      details, ("ospfInstance", "instanceId", "instance-id"), ""
+                  )
+                  area = get_value(details, ("area", "areas", "areaId"), "")
+                  vpn = get_value(
+                      details, ("if-vrfname", "vrfname", "vpn", "vrf"), "default"
+                  )
+                  priority = get_value(details, ("priority",), "1")
+                  network = format_network(
+                      get_value(details, ("network", "network-type", "networkType"), "")
+                  )
+                  cost = get_value(details, ("cost",), "")
+                  mtu_ignore = format_mtu_ignore(
+                      get_value(details, ("mtu-ignore", "mtuIgnore"), False)
+                  )
+                  hello_interval = get_value(
+                      details, ("hello-interval", "helloInterval"), ""
+                  )
+                  dead_interval = get_value(
+                      details, ("dead-interval", "deadInterval"), ""
+                  )
+                  retransmit_interval = get_value(
+                      details, ("retransmit-interval", "retransmitInterval"), ""
+                  )
+                  transmit_delay = get_value(
+                      details, ("transmit-delay", "transmitDelay"), ""
+                  )
+                  auth_type = format_auth_type(details)
+
+                  interfaces.append({
+                      "Interface": str(interface_name).strip(),
+                      "Instance ID": str(instance_id).strip(),
+                      "Area": str(area).strip(),
+                      "VPN": str(vpn).strip() or "default",
+                      "Priority": str(priority).strip() if str(priority).strip() else "1",
+                      "Network": network,
+                      "Cost": "" if cost in (None, "") else str(cost).strip(),
+                      "MTU Ignore": mtu_ignore,
+                      "Hello Interval": "" if hello_interval in (None, "") else str(hello_interval).strip(),
+                      "Dead Interval": "" if dead_interval in (None, "") else str(dead_interval).strip(),
+                      "Re-transmit Interval": "" if retransmit_interval in (None, "") else str(retransmit_interval).strip(),
+                      "Transmit Delay": "" if transmit_delay in (None, "") else str(transmit_delay).strip(),
+                      "Auth Type": auth_type,
+                      # Key IDs only: the keys themselves stay on the switch.
+                      "MD5 Key IDs": [
+                          str(k.get("id")).strip()
+                          for k in (details.get("md5-key") or [])
+                          if isinstance(k, dict) and k.get("id") is not None
+                      ]
+                  })
+
+              return interfaces
+
+
+          ssh = None
+          shell = None
+          stage = "SSH connection"
+
+          try:
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "show OSPF interface configuration"
+              interface_output = run_command(
+                  shell,
+                  "show ip ospf configuration interface json",
+                  stage,
+                  timeout=90
+              )
+
+              stage = "parse OSPF interface configuration"
+              interfaces = parse_interface_config(interface_output)
+              print(json.dumps({
+                  "ip": HOST,
+                  "interfaces": interfaces,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute OSPF router interfaces get script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ospf_router_interfaces_get_exec_{{ ansible_host }}.py"
+      register: ospf_router_interfaces_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert OSPF router interfaces result to JSON
+      ansible.builtin.set_fact:
+        ospf_router_interfaces_result: "{{ ospf_router_interfaces_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display OSPF router interfaces result
+      ansible.builtin.debug:
+        var: ospf_router_interfaces_result
+      when: ospf_router_interfaces_result.status == "success"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save OSPF router interfaces result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ospf_router_interfaces_get.yml"
+        content: |
+          {{ ospf_router_interfaces_result | to_nice_yaml(sort_keys=False) }}
+      when: ospf_router_interfaces_result.status == "success"
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if OSPF router interfaces get failed
+      ansible.builtin.fail:
+        msg: >-
+          OSPF router interfaces GET failed during
+          {{ ospf_router_interfaces_result.stage | default('execution') }}:
+          {{ ospf_router_interfaces_result.error | default('Unknown error') }}
+      when: ospf_router_interfaces_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          OSPF router interfaces retrieved successfully. Result saved to
+          output/{{ ansible_host }}_ospf_router_interfaces_get.yml
+      when: ospf_router_interfaces_result.status == "success"

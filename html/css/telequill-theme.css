@@ -1,0 +1,1076 @@
+/*
+ * Telequill theme – restyles the standard LibreNMS (Bootstrap 3) pages.
+ * Loaded through the "webui.custom_css" setting, so no LibreNMS page code changes.
+ * Light mode only (dark mode keeps the stock style). No external resources: works offline.
+ * Disable:  lnms config:set webui.custom_css '[]'
+ */
+
+html:not(.dark) {
+    --tq-navy: #1b2552;
+    --tq-navy-2: #26336e;
+    --tq-gold: #c9a227;
+    --tq-gold-soft: #f6efd6;
+    --tq-bg: #f3f5f9;
+    --tq-line: #e4e8f0;
+    --tq-text: #1c2333;
+    --tq-muted: #6b7386;
+    --tq-ok: #1f9d55;
+    --tq-ok-soft: #e3f5ea;
+    --tq-warn: #d98a00;
+    --tq-warn-soft: #fdf1dc;
+    --tq-crit: #d64545;
+    --tq-crit-soft: #fbe5e5;
+    --tq-info: #2f6fde;
+    --tq-info-soft: #e4edfc;
+}
+
+/* ---------- base ---------- */
+html:not(.dark) body {
+    background: var(--tq-bg);
+    color: var(--tq-text);
+    font-family: "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ---------- top bar ---------- */
+html:not(.dark) .navbar-default {
+    background: var(--tq-navy);
+    border: 0;
+    border-radius: 0;
+    box-shadow: 0 2px 8px rgba(20, 28, 60, .18);
+    min-height: 60px;
+}
+html:not(.dark) .navbar-default .navbar-brand {
+    height: 60px;
+    padding: 10px 15px;
+    display: flex;
+    align-items: center;
+}
+html:not(.dark) .navbar-default .navbar-brand > * {
+    background: #fff;
+    border-radius: 6px;
+    padding: 3px 8px;
+    max-height: 40px;
+}
+html:not(.dark) .navbar-default .navbar-nav > li > a {
+    color: #c9d0ea;
+    font-weight: 500;
+    padding-top: 20px;
+    padding-bottom: 20px;
+    transition: background .15s, color .15s;
+}
+html:not(.dark) .navbar-default .navbar-nav > li > a .fa-nav-icons,
+html:not(.dark) .navbar-default .navbar-nav > li > a .fa {
+    color: inherit;
+}
+html:not(.dark) .navbar-default .navbar-nav > li > a:hover,
+html:not(.dark) .navbar-default .navbar-nav > li > a:focus,
+html:not(.dark) .navbar-default .navbar-nav > .open > a,
+html:not(.dark) .navbar-default .navbar-nav > .open > a:hover,
+html:not(.dark) .navbar-default .navbar-nav > .open > a:focus {
+    background: rgba(255, 255, 255, .12);
+    color: #fff;
+}
+html:not(.dark) .navbar-default .navbar-nav > .active > a,
+html:not(.dark) .navbar-default .navbar-nav > .active > a:hover,
+html:not(.dark) .navbar-default .navbar-nav > .active > a:focus {
+    background: rgba(255, 255, 255, .12);
+    color: #fff;
+    box-shadow: inset 0 -3px 0 var(--tq-gold);
+}
+html:not(.dark) .navbar-default .navbar-toggle {
+    border-color: rgba(255, 255, 255, .3);
+    margin-top: 13px;
+}
+html:not(.dark) .navbar-default .navbar-toggle .icon-bar { background: #fff; }
+html:not(.dark) .navbar-default .navbar-toggle:hover,
+html:not(.dark) .navbar-default .navbar-toggle:focus { background: rgba(255, 255, 255, .12); }
+
+/* global search */
+html:not(.dark) .navbar-default .global-search { margin-top: 13px; margin-bottom: 13px; }
+html:not(.dark) .navbar-default .global-search .form-control {
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .2);
+    color: #fff;
+    border-radius: 8px;
+    box-shadow: none;
+}
+html:not(.dark) .navbar-default .global-search .form-control::placeholder { color: #aeb6d4; }
+html:not(.dark) .navbar-default .global-search .form-control:focus {
+    background: #fff;
+    color: var(--tq-text);
+    border-color: var(--tq-gold);
+}
+
+/* dropdown menus */
+html:not(.dark) .dropdown-menu {
+    border: 1px solid var(--tq-line);
+    border-radius: 10px;
+    box-shadow: 0 12px 32px rgba(20, 28, 60, .18);
+    padding: 6px;
+    margin-top: 0;
+}
+html:not(.dark) .dropdown-menu > li > a {
+    border-radius: 6px;
+    padding: 7px 12px;
+    color: var(--tq-text);
+    font-weight: 500;
+}
+html:not(.dark) .dropdown-menu > li > a .fa { color: var(--tq-navy); opacity: .55; }
+html:not(.dark) .dropdown-menu > li > a:hover,
+html:not(.dark) .dropdown-menu > li > a:focus,
+html:not(.dark) .dropdown-menu > .active > a,
+html:not(.dark) .dropdown-menu > .active > a:hover {
+    background: var(--tq-gold-soft);
+    color: #7a5f09;
+}
+html:not(.dark) .dropdown-menu > li > a:hover .fa { opacity: 1; color: #7a5f09; }
+html:not(.dark) .dropdown-menu .divider { background: var(--tq-line); margin: 5px 4px; }
+html:not(.dark) .dropdown-header {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--tq-muted);
+}
+html:not(.dark) .dropdown-submenu > .dropdown-menu { margin-left: 2px; margin-top: -7px; }
+
+/* ---------- page content ---------- */
+html:not(.dark) .panel {
+    border: 1px solid var(--tq-line);
+    border-radius: 12px;
+    box-shadow: none;
+    overflow: hidden;
+}
+html:not(.dark) .panel-default > .panel-heading {
+    background: #fff;
+    border-bottom: 1px solid var(--tq-line);
+    color: var(--tq-text);
+    font-weight: 700;
+    padding: 12px 16px;
+}
+html:not(.dark) .panel-heading .panel-title { font-weight: 700; font-size: 14.5px; }
+html:not(.dark) .panel-body { padding: 14px 16px; }
+html:not(.dark) .panel-footer { background: #fafbfd; border-top-color: var(--tq-line); }
+html:not(.dark) .well {
+    background: #fff;
+    border: 1px solid var(--tq-line);
+    border-radius: 12px;
+    box-shadow: none;
+}
+
+/* tabs (device tabs and others) */
+html:not(.dark) .nav-tabs { border-bottom: 1px solid var(--tq-line); }
+html:not(.dark) .nav-tabs > li > a {
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    color: var(--tq-muted);
+    font-weight: 600;
+    margin-right: 2px;
+}
+html:not(.dark) .nav-tabs > li > a .icon-theme { color: inherit; }
+html:not(.dark) .nav-tabs > li > a:hover {
+    background: transparent;
+    color: var(--tq-navy);
+    border-bottom-color: var(--tq-line);
+}
+html:not(.dark) .nav-tabs > li.active > a,
+html:not(.dark) .nav-tabs > li.active > a:hover,
+html:not(.dark) .nav-tabs > li.active > a:focus {
+    background: transparent;
+    border: 0;
+    border-bottom: 3px solid var(--tq-gold);
+    color: var(--tq-navy);
+}
+html:not(.dark) .nav-pills > li > a { border-radius: 20px; font-weight: 600; color: var(--tq-muted); }
+html:not(.dark) .nav-pills > li.active > a,
+html:not(.dark) .nav-pills > li.active > a:hover,
+html:not(.dark) .nav-pills > li.active > a:focus { background: var(--tq-navy); color: #fff; }
+
+/* buttons */
+html:not(.dark) .btn { border-radius: 8px; font-weight: 600; }
+html:not(.dark) .btn-default {
+    background: #fff;
+    border-color: var(--tq-line);
+    color: var(--tq-text);
+}
+html:not(.dark) .btn-default:hover,
+html:not(.dark) .btn-default:focus { background: #f6f7fb; border-color: #d5dbe7; }
+html:not(.dark) .btn-primary {
+    background: var(--tq-gold);
+    border-color: var(--tq-gold);
+    color: var(--tq-navy);
+}
+html:not(.dark) .btn-primary:hover,
+html:not(.dark) .btn-primary:focus,
+html:not(.dark) .btn-primary:active,
+html:not(.dark) .btn-primary.active {
+    background: #b8921c;
+    border-color: #b8921c;
+    color: var(--tq-navy);
+}
+html:not(.dark) .btn-success { background: var(--tq-ok); border-color: var(--tq-ok); }
+html:not(.dark) .btn-danger { background: var(--tq-crit); border-color: var(--tq-crit); }
+html:not(.dark) .btn-warning { background: var(--tq-warn); border-color: var(--tq-warn); }
+html:not(.dark) .btn-info { background: var(--tq-info); border-color: var(--tq-info); }
+
+/* forms */
+html:not(.dark) .form-control {
+    border-color: var(--tq-line);
+    border-radius: 8px;
+    box-shadow: none;
+}
+html:not(.dark) .form-control:focus {
+    border-color: var(--tq-gold);
+    box-shadow: 0 0 0 3px rgba(201, 162, 39, .18);
+}
+html:not(.dark) .input-group-addon { background: #f6f7fb; border-color: var(--tq-line); }
+html:not(.dark) .input-group .form-control:first-child,
+html:not(.dark) .input-group-addon:first-child { border-radius: 8px 0 0 8px; }
+html:not(.dark) .input-group .form-control:last-child,
+html:not(.dark) .input-group-addon:last-child,
+html:not(.dark) .input-group-btn:last-child > .btn { border-radius: 0 8px 8px 0; }
+
+/* tables */
+html:not(.dark) .table > thead > tr > th {
+    background: #fafbfd;
+    color: var(--tq-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    border-bottom: 1px solid var(--tq-line);
+}
+html:not(.dark) .table > thead > tr > th a,
+html:not(.dark) .table > thead > tr > th .text { color: var(--tq-muted); }
+html:not(.dark) .table > tbody > tr > td,
+html:not(.dark) .table > tbody > tr > th { border-top: 1px solid #f0f2f6; vertical-align: middle; }
+html:not(.dark) .table-hover > tbody > tr:hover { background: #f7f9fc; }
+html:not(.dark) .table-striped > tbody > tr:nth-of-type(odd) { background: #fbfcfe; }
+html:not(.dark) .table-bordered,
+html:not(.dark) .table-bordered > thead > tr > th,
+html:not(.dark) .table-bordered > tbody > tr > td { border-color: var(--tq-line); }
+
+/* bootgrid (most list pages) */
+html:not(.dark) .bootgrid-header,
+html:not(.dark) .bootgrid-footer { margin: 10px 0; }
+html:not(.dark) .bootgrid-header .search .form-control { border-radius: 0 8px 8px 0; }
+html:not(.dark) .pagination > li > a,
+html:not(.dark) .pagination > li > span {
+    border-color: var(--tq-line);
+    color: var(--tq-text);
+    font-weight: 600;
+    margin: 0 2px;
+    border-radius: 6px !important;
+}
+html:not(.dark) .pagination > .active > a,
+html:not(.dark) .pagination > .active > a:hover,
+html:not(.dark) .pagination > .active > span {
+    background: var(--tq-navy);
+    border-color: var(--tq-navy);
+    color: #fff;
+}
+
+/* labels / badges as soft pills */
+html:not(.dark) .label {
+    border-radius: 20px;
+    padding: .3em .75em;
+    font-weight: 600;
+}
+html:not(.dark) .label-success { background: var(--tq-ok-soft); color: var(--tq-ok); }
+html:not(.dark) .label-danger { background: var(--tq-crit-soft); color: var(--tq-crit); }
+html:not(.dark) .label-warning { background: var(--tq-warn-soft); color: var(--tq-warn); }
+html:not(.dark) .label-info { background: var(--tq-info-soft); color: var(--tq-info); }
+html:not(.dark) .label-primary { background: var(--tq-navy); color: #fff; }
+html:not(.dark) .label-default { background: #eef1f6; color: var(--tq-muted); }
+html:not(.dark) .badge { background: var(--tq-navy); border-radius: 10px; }
+
+/* alerts boxes */
+html:not(.dark) .alert { border-radius: 10px; }
+
+/* modals */
+html:not(.dark) .modal-content { border: 0; border-radius: 12px; box-shadow: 0 20px 50px rgba(20, 28, 60, .25); }
+html:not(.dark) .modal-header { border-bottom-color: var(--tq-line); }
+html:not(.dark) .modal-footer { border-top-color: var(--tq-line); }
+
+/* links */
+/* default link colour – :where() keeps it weak so LibreNMS status colours (red down device/port, grey disabled, .red/.green…) still win */
+/* Kept in the "components" layer (same as Bootstrap's own link colour) so Tailwind colour utilities
+   (e.g. red port names tw:text-red-600, utilities layer) and unlayered LibreNMS classes still win. */
+@layer components {
+    :where(html:not(.dark)) a { color: #22357f; }
+    :where(html:not(.dark)) a:hover { color: var(--tq-navy); }
+}
+/* device name links (these stock rules sit in a CSS layer, so set them explicitly) */
+html:not(.dark) a.device-link-up, html:not(.dark) a.device-link-up:visited { color: #22357f; }
+html:not(.dark) a.device-link-down, html:not(.dark) a.device-link-down:visited { color: var(--tq-crit); }
+html:not(.dark) a.device-link-disabled, html:not(.dark) a.device-link-disabled:visited { color: #9aa3b5; }
+
+/* ---------- widget dashboard (/dashboard) ---------- */
+html:not(.dark) .gridster li.gs-w {
+    background: #fff;
+    border: 1px solid var(--tq-line);
+    border-radius: 12px;
+    box-shadow: none;
+    overflow: hidden;
+}
+html:not(.dark) .gridster li.gs-w:hover { box-shadow: 0 2px 10px rgba(27, 37, 82, .08); }
+html:not(.dark) .gridster .widget_header {
+    background: #fff;
+    color: var(--tq-text);
+    border-bottom: 1px solid var(--tq-line);
+    text-align: left;
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 20px;
+    padding: 13px 16px 14px;
+    height: 48px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+html:not(.dark) .gridster .widget_header .fade-edit i { color: var(--tq-muted); cursor: pointer; }
+html:not(.dark) .gridster .widget_header .fade-edit .close-widget { color: var(--tq-crit); }
+html:not(.dark) .gridster .widget_body { padding: 12px 16px; }
+html:not(.dark) .gridster .widget_body .table { margin-bottom: 0; }
+html:not(.dark) .gridster .preview-holder {
+    background: var(--tq-gold-soft);
+    border: 2px dashed var(--tq-gold);
+    border-radius: 12px;
+}
+/* availability map tiles */
+html:not(.dark) .widget-availability-host,
+html:not(.dark) .widget-availability-service { margin-bottom: 8px; font-weight: 600; color: var(--tq-muted); }
+html:not(.dark) .widget-availability-host .label,
+html:not(.dark) .widget-availability-service .label { margin: 0 2px; }
+html:not(.dark) .label-border { border: 0 !important; }
+/* status bars (devices list, alerts, ports...) use label-* classes: keep them solid, not soft pills */
+html:not(.dark) .alert-status,
+html:not(.dark) .alert-status-small { border-radius: 4px; padding: 0; }
+html:not(.dark) .alert-status.label-success, html:not(.dark) .alert-status-small.label-success { background: var(--tq-ok); }
+html:not(.dark) .alert-status.label-danger, html:not(.dark) .alert-status-small.label-danger { background: var(--tq-crit); }
+html:not(.dark) .alert-status.label-warning, html:not(.dark) .alert-status-small.label-warning { background: var(--tq-warn); }
+html:not(.dark) .alert-status.label-info, html:not(.dark) .alert-status-small.label-info { background: var(--tq-info); }
+html:not(.dark) .alert-status.label-primary, html:not(.dark) .alert-status-small.label-primary { background: var(--tq-navy); }
+html:not(.dark) .alert-status.label-default, html:not(.dark) .alert-status-small.label-default { background: #9aa3b5; }
+/* dashboard editor bar */
+html:not(.dark) #dashboard-editor { margin: 6px 0 10px; }
+html:not(.dark) #dashboard-editor .btn-group.btn-lg { padding: 0; }
+html:not(.dark) #dashboard-editor .btn { padding: 8px 14px; }
+html:not(.dark) #dashboard-editor .btn-default.disabled {
+    opacity: 1;
+    background: var(--tq-navy);
+    border-color: var(--tq-navy);
+    color: #fff;
+}
+html:not(.dark) #dashboard-editor .btn-danger,
+html:not(.dark) #dashboard-editor .btn-success { min-width: 42px; }
+
+/* ---------- device pages – Design B (resources/views/telequill/components/device/page.blade.php) ---------- */
+.tq-b-lay { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 6px; }
+.tq-b-tab .tq-b-lay { grid-template-columns: minmax(0, 1fr); }
+.tq-b-main { min-width: 0; }
+.tq-b-prof { background: linear-gradient(160deg, #1b2552 0%, #2a3a80 100%); color: #fff; border-radius: 14px; padding: 18px; }
+.tq-b-prof.is-down { background: linear-gradient(160deg, #3a1d2c 0%, #6b2433 100%); }
+.tq-b-prof.is-disabled { background: linear-gradient(160deg, #3d4459 0%, #5b6380 100%); }
+/* sticky left panel that scrolls on its own when it is taller than the screen */
+.tq-b-ov .tq-b-prof { position: sticky; top: 10px; max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .35) transparent; }
+.tq-b-ov .tq-b-prof::-webkit-scrollbar { width: 6px; }
+.tq-b-ov .tq-b-prof::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .3); border-radius: 6px; }
+.tq-b-ov .tq-b-prof::-webkit-scrollbar-track { background: transparent; }
+.tq-b-id { display: flex; gap: 14px; align-items: flex-start; }
+.tq-b-ov .tq-b-id { flex-direction: column; gap: 10px; }
+.tq-b-logo { width: 64px; height: 64px; border-radius: 14px; background: #fff; display: grid; place-items: center; flex: none; padding: 8px; }
+.tq-b-logo img { width: 100%; height: 100%; object-fit: contain; }
+.tq-b-idtext { min-width: 0; }
+.tq-b-name { font-size: 21px; font-weight: 800; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; word-break: break-all; }
+.tq-b-name a, .tq-b-name a:visited, .tq-b-name .fa { color: #fff !important; }
+.tq-b-prof.is-down .tq-b-name a.device-link-down, .tq-b-prof.is-down .tq-b-name a.device-link-down:visited { color: #ffb3b3 !important; }
+.tq-b-sub { color: #c7cee8; font-size: 12.5px; margin-top: 4px; }
+.tq-b-status { display: inline-flex; align-items: center; gap: 7px; border-radius: 20px; padding: 4px 11px; font-weight: 700; font-size: 12px; margin-top: 10px; background: rgba(61, 220, 132, .18); color: #7ef0b0; }
+.tq-b-status i { width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 0 4px rgba(61, 220, 132, .22); }
+.tq-b-prof.is-down .tq-b-status { background: rgba(255, 107, 107, .2); color: #ffb3b3; }
+.tq-b-prof.is-down .tq-b-status i { background: #ff6b6b; box-shadow: 0 0 0 4px rgba(255, 107, 107, .25); }
+.tq-b-prof.is-disabled .tq-b-status { background: rgba(255, 255, 255, .15); color: #dfe3f3; }
+.tq-b-prof.is-disabled .tq-b-status i { background: #b8bfcc; box-shadow: none; }
+.tq-b-facts { margin: 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .14); }
+.tq-b-facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .09); font-size: 12.5px; }
+.tq-b-facts dt { color: #aeb6d4; font-weight: 400; white-space: nowrap; }
+.tq-b-facts dd { font-weight: 600; text-align: right; margin: 0; word-break: break-word; }
+.tq-b-facts a, .tq-b-facts a:visited { color: #fff !important; }
+.tq-b-facts a.tq-b-bad { color: #ff9c9c !important; }
+.tq-b-facts small { font-weight: 400; color: #c7cee8; }
+.tq-b-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.tq-b-act { background: rgba(255, 255, 255, .1); border: 0; border-radius: 8px; padding: 8px 6px; text-align: center; font-weight: 600; font-size: 12.5px; color: #fff !important; cursor: pointer; text-decoration: none !important; }
+.tq-b-act:hover { background: rgba(255, 255, 255, .18); }
+.tq-b-act.gold { background: #c9a227; color: #1b2552 !important; }
+.tq-b-act.gold:hover { background: #d8b43a; }
+.tq-b-graphs { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.tq-b-graph { background: #fff; border-radius: 10px; padding: 8px 10px 6px; min-width: 0; overflow: hidden; }
+.tq-b-graph-title { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--tq-muted, #6b7386); margin-bottom: 4px; }
+.tq-b-graph .tw\:inline-block { display: block !important; }
+.tq-b-graph img.graph-image { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* other tabs: profile becomes a compact banner on top */
+.tq-b-tab .tq-b-prof { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px 18px; }
+.tq-b-tab .tq-b-id { flex: 1 1 300px; align-items: center; }
+.tq-b-tab .tq-b-logo { width: 52px; height: 52px; }
+.tq-b-tab .tq-b-status { margin-top: 6px; }
+.tq-b-tab .tq-b-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; border: 0; flex: 2 1 420px; }
+.tq-b-tab .tq-b-facts > div { flex-direction: column; gap: 0; border: 0; padding: 2px 0; }
+.tq-b-tab .tq-b-facts dd { text-align: left; }
+.tq-b-tab .tq-b-acts { margin: 0; display: flex; flex-wrap: wrap; }
+.tq-b-tab .tq-b-act { padding: 7px 12px; }
+.tq-b-tab .tq-b-graphs { flex-direction: row; margin: 0; flex-wrap: wrap; justify-content: flex-end; }
+@media (min-width: 1200px) {
+    /* banner on wide screens: identity | facts | buttons over mini graphs */
+    .tq-b-tab .tq-b-prof { display: grid; grid-template-columns: minmax(260px, auto) minmax(0, 1fr) auto; grid-template-areas: "id facts acts" "id facts graphs"; align-items: center; }
+    .tq-b-tab .tq-b-id { grid-area: id; }
+    .tq-b-tab .tq-b-facts { grid-area: facts; }
+    .tq-b-tab .tq-b-acts { grid-area: acts; justify-content: flex-end; }
+    .tq-b-tab .tq-b-graphs { grid-area: graphs; }
+}
+/* pill tabs */
+.tq-b .tq-b-main > .nav-tabs { border: 0; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 0 0 4px; }
+.tq-b .tq-b-main > .nav-tabs::before, .tq-b .tq-b-main > .nav-tabs::after { display: none; }
+.tq-b .tq-b-main > .nav-tabs > li { float: none; margin: 0; }
+.tq-b .tq-b-main > .nav-tabs > li > a { border: 1px solid var(--tq-line, #ddd) !important; border-radius: 20px !important; padding: 6px 11px !important; margin: 0 !important; background: #fff; font-weight: 600; font-size: 12.5px; }
+.tq-b .tq-b-main > .nav-tabs > li.active > a, .tq-b .tq-b-main > .nav-tabs > li.active > a:hover, .tq-b .tq-b-main > .nav-tabs > li.active > a:focus { background: var(--tq-navy, #337ab7) !important; color: #fff !important; border-color: var(--tq-navy, #337ab7) !important; box-shadow: none !important; }
+.tq-b .tq-b-main > .nav-tabs > li.active > a .icon-theme { color: #fff !important; }
+.tq-b .tq-b-main > .nav-tabs > .btn-group { margin-left: auto; float: none; }
+/* overview body */
+.tq-b-ovw { margin: 12px 0 4px; display: flex; flex-direction: column; gap: 14px; }
+.tq-b-ovw a, .tq-b-ovw a:hover { text-decoration: none; }
+.tq-b-rings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tq-b-ring { display: flex; flex-direction: column; align-items: center; background: #fff; border: 1px solid var(--tq-line, #ddd); border-radius: 12px; padding: 14px 8px; color: var(--tq-text, inherit) !important; }
+.tq-b-ring svg { width: 86px; height: 86px; }
+.tq-b-ring circle { fill: none; stroke-width: 8; }
+.tq-b-ring .trk { stroke: #eef1f6; }
+.tq-b-ring .val { stroke-linecap: round; stroke-dasharray: 213.6; transform: rotate(-90deg); transform-origin: 40px 40px; stroke: var(--tq-ok, #5cb85c); }
+.tq-b-ring .val.warn { stroke: var(--tq-warn, #f0ad4e); }
+.tq-b-ring .val.crit { stroke: var(--tq-crit, #d9534f); }
+.tq-b-ring .val.info { stroke: var(--tq-info, #337ab7); }
+.tq-b-ring .val.gold { stroke: var(--tq-gold, #c9a227); }
+.tq-b-ring text { text-anchor: middle; font-size: 16px; font-weight: 700; fill: var(--tq-text, #333); }
+.tq-b-ring text.sm { font-size: 14px; }
+.tq-b-ring b { margin-top: 4px; font-size: 13px; }
+.tq-b-ring span { font-size: 11.5px; color: var(--tq-muted, #777); text-align: center; }
+.tq-b-card { background: #fff; border: 1px solid var(--tq-line, #ddd); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+.tq-b-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.tq-b-head h3 { font-size: 14.5px; font-weight: 700; margin: 0; }
+.tq-b-sub2 { margin: 16px 0 6px; }
+.tq-b-note { font-size: 12px; color: var(--tq-muted, #777); margin-top: 8px; }
+.tq-b-head .tq-b-note { margin: 0; }
+.tq-b-legend { font-size: 12px; color: var(--tq-muted, #777); }
+.tq-b-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 10px; }
+.tq-b-legend i.up { background: #1f9d55; } .tq-b-legend i.down { background: #d64545; } .tq-b-legend i.off { background: #8a91a3; }
+.tq-b-face { background: #2b2f3a; border-radius: 10px; padding: 14px 16px; display: flex; gap: 18px; align-items: center; overflow-x: auto; }
+.tq-b-brand { color: #c9a227; font-weight: 800; font-size: 10px; letter-spacing: .12em; writing-mode: vertical-rl; transform: rotate(180deg); flex: none; }
+.tq-b-rj, .tq-b-sfp { display: grid; grid-auto-columns: 30px; grid-template-rows: 26px 26px; gap: 6px 5px; flex: none; }
+.tq-b-sfp { grid-auto-columns: 36px; padding-left: 14px; border-left: 1px dashed #4a5060; }
+.tq-b-rj a, .tq-b-sfp a { position: relative; background: #454b59; border-radius: 3px 3px 7px 7px; display: grid; place-items: end center; padding-bottom: 2px; font-size: 9px; font-weight: 700; color: #c5cad5 !important; }
+.tq-b-sfp a { border-radius: 3px; }
+.tq-b-rj a::after, .tq-b-sfp a::after { content: ""; position: absolute; top: 4px; left: 50%; margin-left: -4px; width: 8px; height: 4px; border-radius: 2px; background: #6c7383; }
+.tq-b-rj a.up::after, .tq-b-sfp a.up::after { background: #3ddc84; box-shadow: 0 0 6px #3ddc84; }
+.tq-b-rj a.down::after, .tq-b-sfp a.down::after { background: #ff6b6b; box-shadow: 0 0 5px rgba(255, 107, 107, .7); }
+.tq-b-rj a:hover, .tq-b-sfp a:hover { background: #5a6172; outline: 2px solid #c9a227; }
+.tq-b-two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; }
+.tq-b-range { display: flex; gap: 4px; }
+.tq-b-range a { padding: 3px 10px; border-radius: 6px; font-weight: 600; font-size: 12px; color: var(--tq-muted, #777) !important; }
+.tq-b-range a.on { background: var(--tq-navy, #337ab7); color: #fff !important; }
+.tq-b-graphimg { display: block; }
+.tq-b-graphimg img { width: 100%; height: auto; }
+.tq-b-mini { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.tq-b-mini > div { background: var(--tq-bg, #f5f5f5); border-radius: 10px; padding: 10px 12px; }
+.tq-b-mini span { display: block; font-size: 11.5px; color: var(--tq-muted, #777); }
+.tq-b-mini b { display: block; font-size: 17px; margin-top: 2px; }
+.tq-b-mini small { font-size: 11px; color: var(--tq-muted, #777); }
+.tq-b-good { color: var(--tq-ok, #3c763d) !important; }
+.tq-b-bad { color: var(--tq-crit, #a94442) !important; }
+.tq-b-pill { border-radius: 20px; padding: 2px 10px; font-size: 11.5px; font-weight: 700; }
+.tq-b-pill.ok { background: var(--tq-ok-soft, #dff0d8); color: var(--tq-ok, #3c763d); }
+.tq-b-pill.warn { background: var(--tq-warn-soft, #fcf8e3); color: var(--tq-warn, #8a6d3b); }
+.tq-b-pill.crit { background: var(--tq-crit-soft, #f2dede); color: var(--tq-crit, #a94442); }
+.tq-b-pill.grey { background: #eef1f6; color: var(--tq-muted, #777); }
+.tq-b-optics { width: 100%; font-size: 12.5px; }
+.tq-b-optics td { padding: 5px 4px; border-bottom: 1px solid var(--tq-line, #eee); }
+.tq-b-optics td:first-child { font-weight: 700; }
+.tq-b-more { display: inline-block; margin-top: 10px; font-weight: 600; font-size: 12px; color: var(--tq-info, #337ab7) !important; }
+.tq-b-head .tq-b-more { margin: 0; }
+.tq-b-tl { position: relative; padding-left: 20px; }
+.tq-b-tl::before { content: ""; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 2px; background: var(--tq-line, #ddd); }
+.tq-b-tl > div { position: relative; display: flex; gap: 12px; justify-content: space-between; padding: 0 0 11px; font-size: 12.5px; }
+.tq-b-tl > div::before { content: ""; position: absolute; left: -20px; top: 4px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; background: var(--tq-info, #337ab7); }
+.tq-b-tl > div.crit::before { background: var(--tq-crit, #d9534f); }
+.tq-b-tl > div.warn::before { background: var(--tq-warn, #f0ad4e); }
+.tq-b-tl > div.ok::before { background: var(--tq-ok, #5cb85c); }
+.tq-b-tl .msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tq-b-tl .tm { color: var(--tq-muted, #777); white-space: nowrap; font-size: 11.5px; }
+/* Device information (the original System panel, moved into the left profile panel on Overview) */
+.tq-b-sysinfo-slot { margin-top: 16px; }
+.tq-b-sysinfo-slot:empty { display: none; }
+.tq-b-prof .tq-sysinfo.panel { margin: 0; background: transparent !important; border: 0 !important; border-radius: 0; box-shadow: none !important; color: #fff; }
+.tq-sysinfo > .panel-heading { display: grid !important; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; background: transparent !important; border: 0 !important; border-top: 1px solid rgba(255, 255, 255, .14) !important; padding: 12px 0 8px !important; color: #fff; }
+.tq-sysinfo > .panel-heading::before { content: "Device information"; grid-column: 2; grid-row: 1; font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: #c9a227; }
+.tq-sysinfo > .panel-heading > .fa { grid-column: 1; grid-row: 1 / 3; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: rgba(201, 162, 39, .18); color: #c9a227 !important; font-size: 14px; }
+.tq-sysinfo > .panel-heading > strong { grid-column: 2; grid-row: 2; font-weight: 400; font-size: 11.5px; line-height: 1.4; color: #aeb6d4; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tq-sysinfo > .panel-body { padding: 0 !important; background: transparent !important; }
+.tq-sysinfo > .panel-body > .row { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .09); background: transparent !important; font-size: 12.5px; }
+.tq-sysinfo > .panel-body > .row::before, .tq-sysinfo > .panel-body > .row::after { display: none; }
+.tq-sysinfo > .panel-body > .row > [class*="col-sm-"] { float: none; width: auto; padding: 0; min-height: 0; }
+.tq-sysinfo > .panel-body > .row > .col-sm-4 { color: #aeb6d4; white-space: nowrap; flex: none; }
+.tq-sysinfo > .panel-body > .row > .col-sm-8 { font-weight: 600; color: #fff; text-align: right; word-break: break-word; min-width: 0; }
+.tq-sysinfo > .panel-body > .row > .col-sm-8 a { color: #fff !important; }
+.tq-sysinfo #coordinates-row .pull-right { float: none !important; display: inline-flex; gap: 4px; margin-left: 6px; }
+.tq-sysinfo #toggle-map { display: none; padding: 8px 0; border: 0; }
+.tq-sysinfo #toggle-map.in, .tq-sysinfo #toggle-map.collapsing { display: block; }
+.tq-sysinfo #toggle-map #location-map { border-radius: 8px; overflow: hidden; }
+/* profile spans the full width below 1200px: two columns of facts */
+@media (min-width: 768px) and (max-width: 1199px) {
+    .tq-sysinfo > .panel-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+    .tq-sysinfo #toggle-map { grid-column: 1 / -1; }
+}
+/* original overview panels below the summary */
+.tq-b-ov .tab-content > .tab-pane > .container-fluid { padding-left: 0; padding-right: 0; }
+.tq-b-ov .tab-content > .tab-pane > .container-fluid > .row:first-child { display: none; }
+@media (max-width: 1199px) {
+    .tq-b-ov .tq-b-lay { grid-template-columns: minmax(0, 1fr); }
+    .tq-b-ov .tq-b-prof { position: static; max-height: none; overflow: visible; }
+    .tq-b-ov .tq-b-id { flex-direction: row; }
+    .tq-b-ov .tq-b-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+    .tq-b-ov .tq-b-acts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .tq-b-ov .tq-b-graphs { flex-direction: row; flex-wrap: wrap; }
+    .tq-b-ov .tq-b-graph { flex: 1 1 240px; }
+}
+@media (max-width: 767px) {
+    .tq-b-prof, .tq-b-tab .tq-b-prof { display: block; padding: 16px; }
+    .tq-b-ov .tq-b-facts, .tq-b-tab .tq-b-facts { display: block; margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, .14); }
+    .tq-b-tab .tq-b-facts > div { flex-direction: row; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, .09); padding: 7px 0; }
+    .tq-b-tab .tq-b-facts dd { text-align: right; }
+    .tq-b-ov .tq-b-acts, .tq-b-tab .tq-b-acts { display: grid; grid-template-columns: 1fr 1fr; margin-top: 14px; }
+    .tq-b-graphs, .tq-b-tab .tq-b-graphs { flex-direction: row; overflow-x: auto; flex-wrap: nowrap; justify-content: flex-start; margin-top: 14px; }
+    .tq-b .tq-b-main > .nav-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    .tq-b .tq-b-main > .nav-tabs::-webkit-scrollbar { display: none; }
+    .tq-b .tq-b-main > .nav-tabs > li { flex: none; }
+    .tq-b-rings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tq-b-two { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- Configuration – Design C (resources/views/telequill/device/tabs/configuration.blade.php) ---------- */
+.tqc { display: grid; grid-template-columns: 78px 240px minmax(0, 1fr); gap: 14px; align-items: start; margin: 4px 0 20px; }
+.tqc > * { min-width: 0; }
+.tqc-rail { background: linear-gradient(180deg, #1b2552, #2a3a80); border-radius: 14px; padding: 10px 6px; display: flex; flex-direction: column; gap: 6px; position: sticky; top: 10px; }
+.tqc-rail-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 2px; border: 0; border-radius: 10px; background: transparent; color: #c7cee8; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+.tqc-rail-btn .fa { font-size: 18px; color: inherit !important; }
+.tqc-rail-btn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.tqc-rail-btn.on { background: rgba(255, 255, 255, .14); color: #fff; box-shadow: inset 3px 0 0 #c9a227; }
+.tqc-rail-btn.on .fa { color: #c9a227 !important; }
+.tqc-list { background: #fff; border: 1px solid var(--tq-line, #ddd); border-radius: 12px; padding: 12px; position: sticky; top: 10px; max-height: calc(100vh - 100px); overflow-y: auto; scrollbar-width: thin; }
+.tqc-list-group { display: none; }
+.tqc-list-group.on { display: block; }
+.tqc-list-head { padding: 2px 8px 10px; }
+.tqc-list-head b { display: block; font-size: 15px; color: var(--tq-text, #333); }
+.tqc-list-head span { font-size: 11.5px; color: var(--tq-muted, #777); }
+.tqc-item, .tqc-item:visited { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: #3a4256 !important; text-decoration: none !important; }
+.tqc-item .fa { color: #b4bac8; }
+.tqc-item:hover { background: #f3f5f9; }
+.tqc-item.on { background: var(--tq-navy, #337ab7); color: #fff !important; font-weight: 700; }
+.tqc-item.on .fa { color: #c9a227; }
+.tqc-head { background: #fff; border: 1px solid var(--tq-line, #ddd); border-radius: 12px; padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; margin-bottom: 14px; }
+.tqc-head-main { flex: 1 1 380px; min-width: 0; }
+.tqc-crumb { font-size: 12px; color: var(--tq-muted, #777); }
+.tqc-crumb b { color: var(--tq-text, #333); }
+.tqc-head h1 { font-size: 21px; font-weight: 800; margin: 4px 0 6px; color: var(--tq-text, #333); }
+.tqc-caps { font-size: 12px; color: var(--tq-muted, #777); }
+.tqc-head-status { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-left: auto; }
+.tqc-chip { border-radius: 20px; padding: 4px 11px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tqc-chip .fa { font-size: 9px; vertical-align: 1px; margin-right: 3px; color: inherit !important; }
+.tqc-chip.ok { background: var(--tq-ok-soft, #dff0d8); color: var(--tq-ok, #3c763d); }
+.tqc-chip.crit { background: var(--tq-crit-soft, #f2dede); color: var(--tq-crit, #a94442); }
+.tqc-chip.warn { background: var(--tq-warn-soft, #fcf8e3); color: var(--tq-warn, #8a6d3b); }
+.tqc-chip.info { background: var(--tq-info-soft, #d9edf7); color: var(--tq-info, #31708f); }
+.tqc-recheck { font-size: 12px; font-weight: 600; }
+.tqc-polled { font-size: 11.5px; color: var(--tq-muted, #777); }
+/* the setting's own screen: tabs as a segmented control, cards, tables */
+html:not(.dark) .tqc-body > .nav-tabs, html:not(.dark) .tqc-body .nav-tabs:first-child { display: inline-flex; flex-wrap: wrap; gap: 2px; background: #e9ecf3; border: 0; border-radius: 10px; padding: 4px; margin-bottom: 14px; max-width: 100%; }
+html:not(.dark) .tqc-body .nav-tabs::before, html:not(.dark) .tqc-body .nav-tabs::after { display: none; }
+html:not(.dark) .tqc-body .nav-tabs > li { float: none; margin: 0; }
+html:not(.dark) .tqc-body .nav-tabs > li > a { border: 0 !important; border-radius: 8px !important; margin: 0 !important; padding: 7px 13px !important; font-weight: 600; color: var(--tq-muted) !important; background: transparent; box-shadow: none !important; }
+html:not(.dark) .tqc-body .nav-tabs > li > a:hover { background: rgba(255, 255, 255, .6); }
+html:not(.dark) .tqc-body .nav-tabs > li.active > a, html:not(.dark) .tqc-body .nav-tabs > li.active > a:hover, html:not(.dark) .tqc-body .nav-tabs > li.active > a:focus { background: #fff !important; color: var(--tq-navy) !important; box-shadow: 0 1px 3px rgba(0, 0, 0, .08) !important; }
+html:not(.dark) .tqc-body .table { background: #fff; }
+html:not(.dark) .tqc-body .table > thead > tr > th { background: #fafbfd; }
+html:not(.dark) .tqc-body .alert { border-radius: 12px; }
+@media (max-width: 1199px) {
+    .tqc { grid-template-columns: 78px minmax(0, 1fr); }
+    .tqc-list { grid-column: 2; grid-row: 1; position: static; max-height: none; display: block; }
+    .tqc-list-group.on { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .tqc-list-head { width: 100%; padding: 0 6px 6px; }
+    .tqc-item { padding: 6px 12px; background: #f3f5f9; border-radius: 20px; }
+    .tqc-item .fa { display: none; }
+    .tqc-content { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+    .tqc { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .tqc-rail { flex-direction: row; overflow-x: auto; position: static; padding: 6px; scrollbar-width: none; }
+    .tqc-rail::-webkit-scrollbar { display: none; }
+    .tqc-rail-btn { flex: none; min-width: 72px; }
+    .tqc-rail-btn.on { box-shadow: inset 0 -3px 0 #c9a227; }
+    .tqc-list { grid-column: 1; grid-row: auto; padding: 8px; }
+    .tqc-list-group.on { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .tqc-list-head { display: none; }
+    .tqc-item { flex: none; white-space: nowrap; }
+    .tqc-head { padding: 14px 16px; }
+    .tqc-head h1 { font-size: 18px; }
+    .tqc-head-status { align-items: flex-start; margin-left: 0; }
+}
+
+/* ---------- tablet: use the ☰ menu until the full menu fits (Bootstrap only does this below 768px) ---------- */
+/* Bootstrap's own navbar rules live in the "components" layer of app.css; layered !important beats
+   unlayered !important, so these overrides must be in the same layer. */
+@layer components {
+    @media (min-width: 768px) and (max-width: 1199px) {
+        html:not(.dark) .navbar-header { float: none; }
+        html:not(.dark) .navbar-default .navbar-toggle { display: block; }
+        html:not(.dark) .navbar-default .navbar-collapse {
+            border-top: 0;
+            box-shadow: 0 12px 24px rgba(20, 28, 60, .2);
+            background: #fff;
+        }
+        html:not(.dark) .navbar-collapse.collapse { display: none !important; }
+        html:not(.dark) .navbar-collapse.collapse.in { display: block !important; overflow-y: auto !important; }
+        html:not(.dark) .navbar-collapse.collapsing { display: block !important; }
+        html:not(.dark) .navbar-default .navbar-nav { float: none !important; margin: 6px 0; }
+        html:not(.dark) .navbar-default .navbar-nav > li { float: none; }
+        html:not(.dark) .navbar-default .navbar-right { float: none !important; margin-right: 0; }
+        html:not(.dark) .navbar-default .global-search { float: none !important; margin: 8px; }
+        html:not(.dark) .navbar-default .navbar-nav .open .dropdown-menu {
+            position: static;
+            float: none;
+            width: auto;
+            border: 0;
+            box-shadow: none;
+            background: transparent;
+        }
+    }
+}
+
+/* ---------- widget dashboard on tablet & phone: simple grid instead of fixed desktop columns ---------- */
+@media (max-width: 1199px) {
+    html:not(.dark) .gridster > ul {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        height: auto !important;
+        width: auto !important;
+        padding: 0 5px;
+    }
+    html:not(.dark) .gridster li.gs-w {
+        position: relative !important;
+        left: auto !important;
+        top: auto !important;
+        width: auto !important;
+        margin: 0 !important;
+        min-height: 220px;
+    }
+    html:not(.dark) .gridster li.gs-w[data-sizex="10"],
+    html:not(.dark) .gridster li.gs-w[data-sizex="11"],
+    html:not(.dark) .gridster li.gs-w[data-sizex="12"] { grid-column: 1 / -1; }
+    html:not(.dark) .gridster .widget_body { overflow: auto; }
+}
+@media (max-width: 767px) {
+    html:not(.dark) .gridster > ul { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    /* size widgets to their content instead of the desktop grid height */
+    html:not(.dark) .gridster li.gs-w { height: auto !important; min-height: 0; }
+    html:not(.dark) .gridster li.gs-w .widget_body { max-height: 420px; }
+    html:not(.dark) .gridster li.gs-w[data-type="worldmap"] .widget_body,
+    html:not(.dark) .gridster li.gs-w[data-type*="map"]:not([data-type="availability-map"]) .widget_body { height: 320px; }
+}
+
+/* ---------- tablet & phone ---------- */
+@media (max-width: 1199px) {
+    html:not(.dark) .navbar-default .navbar-collapse {
+        background: #fff;
+        border-top: 0;
+        box-shadow: 0 12px 24px rgba(20, 28, 60, .2);
+        max-height: calc(100vh - 60px) !important;
+        overflow-y: auto;
+    }
+    html:not(.dark) .navbar-default .navbar-nav { margin: 6px 0; }
+    html:not(.dark) .navbar-default .navbar-nav > li > a {
+        color: var(--tq-text);
+        font-size: 15px;
+        font-weight: 600;
+        padding: 11px 16px;
+        border-radius: 8px;
+        margin: 0 8px;
+    }
+    html:not(.dark) .navbar-default .navbar-nav > li > a .fa { color: var(--tq-navy); opacity: .5; }
+    /* show text labels next to icons in the phone menu */
+    html:not(.dark) .navbar-default .navbar-nav > li > a span:not(.badge) { display: inline !important; }
+    html:not(.dark) .navbar-default .navbar-nav > li > a:hover,
+    html:not(.dark) .navbar-default .navbar-nav > .open > a,
+    html:not(.dark) .navbar-default .navbar-nav > .open > a:hover,
+    html:not(.dark) .navbar-default .navbar-nav > .open > a:focus {
+        background: var(--tq-gold-soft);
+        color: #7a5f09;
+    }
+    html:not(.dark) .navbar-default .navbar-nav .open .dropdown-menu > li > a {
+        color: var(--tq-text);
+        padding: 9px 16px 9px 34px;
+    }
+    html:not(.dark) .navbar-default .navbar-nav .open .dropdown-menu > li > a:hover {
+        background: #f6f7fb;
+        color: var(--tq-navy);
+    }
+    html:not(.dark) .navbar-default .global-search {
+        border: 0;
+        box-shadow: none;
+        margin: 8px 8px;
+    }
+    html:not(.dark) .navbar-default .global-search .form-control {
+        background: #fff;
+        color: var(--tq-text);
+        border-color: var(--tq-line);
+    }
+    html:not(.dark) .navbar-default .global-search .form-control::placeholder { color: var(--tq-muted); }
+
+    /* wide tables scroll sideways instead of breaking the page */
+    html:not(.dark) .table-responsive,
+    html:not(.dark) .bootgrid-table { -webkit-overflow-scrolling: touch; }
+    html:not(.dark) .tab-content .table,
+    html:not(.dark) .panel .table { display: block; overflow-x: auto; }
+
+    /* device tabs: one scrollable row */
+    html:not(.dark) .nav-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+    }
+    html:not(.dark) .nav-tabs::-webkit-scrollbar { display: none; }
+    html:not(.dark) .nav-tabs > li { float: none; flex: none; }
+    html:not(.dark) .nav-tabs > li > a { white-space: nowrap; }
+
+    html:not(.dark) .container-fluid { padding-left: 10px; padding-right: 10px; }
+    html:not(.dark) .panel { border-radius: 10px; }
+
+    /* room for the bottom tab bar */
+    html:not(.dark) body:has(.tq-mtabs) { padding-bottom: 64px; }
+}
+
+/* ---------- phone bottom tab bar (layouts/telequill-mobile-nav, used by the Telequill dashboard) ---------- */
+.tq-mtabs { display: none; }
+@media (max-width: 767px) {
+    html:not(.dark) .tq-mtabs {
+        display: flex;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 60px;
+        background: #fff;
+        border-top: 1px solid var(--tq-line);
+        justify-content: space-around;
+        align-items: center;
+        z-index: 1030;
+    }
+    html:not(.dark) .tq-mtabs a {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        font-size: 10.5px;
+        color: var(--tq-muted);
+        font-weight: 600;
+        text-decoration: none;
+        min-width: 56px;
+    }
+    html:not(.dark) .tq-mtabs a .fa { font-size: 19px; opacity: .55; }
+    html:not(.dark) .tq-mtabs a.on { color: var(--tq-navy); }
+    html:not(.dark) .tq-mtabs a.on .fa { color: var(--tq-gold); opacity: 1; }
+    html:not(.dark) .tq-mtabs .tq-mtabs-badge {
+        position: absolute;
+        margin: -6px 0 0 18px;
+        background: var(--tq-crit);
+        color: #fff;
+        font-size: 9.5px;
+        border-radius: 9px;
+        padding: 0 5px;
+        line-height: 15px;
+    }
+}
+
+/* ============================================================
+   Telequill — /devices filter toolbar responsiveness
+   Scoped to the devices search form (.devices-search-header) and its
+   container (.devices-headers-table-menu). Light mode only.
+   Desktop (>= 992px) is completely unchanged; this only stacks the
+   search + dropdowns + buttons on tablet/phone so nothing overflows.
+   ============================================================ */
+@media (max-width: 991px) {
+    html:not(.dark) .devices-headers-table-menu .pull-left,
+    html:not(.dark) .devices-headers-table-menu .pull-right {
+        float: none !important;
+        width: 100%;
+    }
+    html:not(.dark) .devices-search-header.form-inline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    html:not(.dark) .devices-search-header.form-inline .form-group {
+        display: flex;
+        flex: 1 1 46%;
+        min-width: 0;
+        margin: 0;
+        vertical-align: top;
+    }
+    html:not(.dark) .devices-search-header.form-inline .form-group:first-child {
+        flex-basis: 100%; /* search box full width */
+    }
+    html:not(.dark) .devices-search-header .form-control,
+    html:not(.dark) .devices-search-header .select2-container {
+        width: 100% !important;
+        min-width: 0;
+    }
+    html:not(.dark) .devices-search-header .btn {
+        flex: 1 1 30%;
+        margin: 4px 0 0;
+    }
+}
+@media (max-width: 480px) {
+    html:not(.dark) .devices-search-header.form-inline .form-group,
+    html:not(.dark) .devices-search-header .btn {
+        flex-basis: 100%; /* one per row on small phones */
+    }
+}
+
+/* ============================================================
+   Telequill — dark-mode fix for custom device components
+   The header mini-cards (.tq-b-graph) and the Configuration tab
+   panels (.tqc-list / .tqc-head) were given background:#fff
+   unconditionally, so in dark mode they stayed white with
+   washed-out text. These html.dark overrides give them dark
+   surfaces + readable text. Light mode is untouched.
+   ============================================================ */
+
+/* header mini graph cards (appear on every device tab) */
+html.dark .tq-b-graph { background: #2b313c; border: 1px solid #3a4150; }
+html.dark .tq-b-graph-title { color: #aab2c5; }
+
+/* Configuration tab — middle list panel */
+html.dark .tqc-list { background: #232832; border-color: #333a47; }
+html.dark .tqc-list-head b { color: #e6e8ee; }
+html.dark .tqc-list-head span { color: #9aa2b4; }
+html.dark .tqc-item, html.dark .tqc-item:visited { color: #c7cee0 !important; }
+html.dark .tqc-item .fa { color: #7f8aa3; }
+html.dark .tqc-item:hover { background: #2b313c; }
+/* .tqc-item.on keeps the navy highlight (already readable) */
+
+/* Configuration tab — content header card ("Detail") */
+html.dark .tqc-head { background: #232832; border-color: #333a47; }
+html.dark .tqc-head h1 { color: #e6e8ee; }
+html.dark .tqc-crumb { color: #9aa2b4; }
+html.dark .tqc-crumb b { color: #e6e8ee; }
+html.dark .tqc-caps { color: #aab2c5; }
+html.dark .tqc-polled { color: #9aa2b4; }
+
+/* mobile: the list items render as pills with a light bg — darken them too */
+@media (max-width: 1199px) {
+    html.dark .tqc-item { background: #2b313c; }
+}
+
+/* ------------------------------------------------------------
+   Telequill dark-mode fix (round 2): remaining white custom
+   surfaces + hover states that stayed white in dark mode.
+   ------------------------------------------------------------ */
+
+/* device tab-strip pills (Overview / Graphs / Health / Ports / ...) */
+html.dark .tq-b .tq-b-main > .nav-tabs > li > a { background: #2b313c; border-color: #3a4150 !important; color: #c7cee0; }
+html.dark .tq-b .tq-b-main > .nav-tabs > li > a:hover,
+html.dark .tq-b .tq-b-main > .nav-tabs > li > a:focus { background: #3a4150; color: #fff; border-color: #4a5365 !important; }
+/* active pill keeps the navy highlight (already defined, works in both modes) */
+
+/* Overview — status-ring cards + content cards */
+html.dark .tq-b-ring { background: #232832; border-color: #333a47; color: #e6e8ee !important; }
+html.dark .tq-b-ring span { color: #9aa2b4; }
+html.dark .tq-b-card { background: #232832; border-color: #333a47; }
+html.dark .tq-b-note, html.dark .tq-b-legend { color: #9aa2b4; }
+
+/* ------------------------------------------------------------
+   Telequill dark-mode fix (round 3): ring % values + environment
+   These stayed dark/light-on-light and were invisible in dark mode.
+   ------------------------------------------------------------ */
+
+/* status-ring centre numbers (CPU / Memory / Temperature / Ports) —
+   these are SVG <text>, so the colour is `fill`, not `color` */
+html.dark .tq-b-ring text { fill: #e6e8ee; }
+html.dark .tq-b-ring .trk { stroke: #3a4150; }
+
+/* Environment mini-boxes (Humidity / Voltage / Fans) were #f5f5f5 (light) */
+html.dark .tq-b-mini > div { background: #2b313c; }
+html.dark .tq-b-mini span, html.dark .tq-b-mini small { color: #9aa2b4; }
+
+/* grey status pill */
+html.dark .tq-b-pill.grey { background: #3a4150; color: #c7cee0; }
+
+/* status accents: readable green / red / link-blue on dark surfaces */
+html.dark .tq-b-good { color: #5fd08a !important; }
+html.dark .tq-b-bad  { color: #ff9c9c !important; }
+html.dark .tq-b-more { color: #6ea8fe !important; }
+
+/* ============================================================
+   Telequill dark-mode fix — /overview custom dashboard
+   (resources/views/overview/custom/telequill.blade.php).
+   The dashboard sets light --tq-* vars on .tq-dash and uses some
+   hardcoded light backgrounds. Re-point the vars + override the
+   hardcoded surfaces so the whole dashboard renders dark.
+   ============================================================ */
+html.dark .tq-dash {
+    --tq-bg: #1b1e24; --tq-line: #333a47; --tq-text: #e6e8ee; --tq-muted: #9aa2b4;
+    --tq-ok: #4fc47f; --tq-warn: #e0a94a; --tq-crit: #ef6b6b; --tq-info: #6ea8fe;
+    --tq-ok-soft: #14301f; --tq-warn-soft: #3a2e12; --tq-crit-soft: #3a1d1d;
+    --tq-info-soft: #16233a; --tq-gold-soft: #3a3214;
+}
+html.dark .tq-card { background: #232832; border-color: #333a47; }
+html.dark a.tq-card:hover { box-shadow: 0 2px 12px rgba(0, 0, 0, .45); }
+html.dark .tq-btn { background: #2b313c; border-color: #3a4150; color: #e6e8ee; }
+html.dark .tq-btn.tq-btn-primary { background: var(--tq-gold, #c9a227); border-color: var(--tq-gold, #c9a227); color: #1b2552 !important; }
+html.dark .tq-bar, html.dark .tq-mini { background: #333a47; }
+html.dark .tq-tabs { background: #2b313c; }
+html.dark .tq-tabs a.on { background: #3a4150; color: #fff; }
+html.dark .tq-table td { border-bottom-color: #2e343f; }
+html.dark .tq-alert { border-bottom-color: #2e343f; }
+html.dark .tq-gold { color: #d8b84a; }
+
+/* ============================================================
+   Telequill dark-mode fix — stat-card counts on custom pages
+   (SFP Inventory, Backup, …). These use Tailwind text utilities
+   (tw:text-gray-800 for the number, tw:text-gray-500 for the
+   label) with fixed light-mode colours, so the counts vanished
+   on dark panels. Lift them inside panels only.
+   ============================================================ */
+html.dark .panel .tw\:text-gray-900,
+html.dark .panel .tw\:text-gray-800 { color: #e6e8ee !important; }
+html.dark .panel .tw\:text-gray-700 { color: #cdd3e0 !important; }
+html.dark .panel .tw\:text-gray-600,
+html.dark .panel .tw\:text-gray-500 { color: #9aa2b4 !important; }
+
+/* ============================================================
+   Telequill dark-mode fix — form inputs
+   .form-control was only themed for light mode (html:not(.dark)),
+   so in dark mode inputs fell back to Bootstrap white. Mirror the
+   light rule with a dark variant so inputs match the dark theme.
+   ============================================================ */
+html.dark .form-control {
+    background-color: #2b313c !important;
+    border-color: #3a4150;
+    color: #e6e8ee;
+    box-shadow: none;
+}
+html.dark .form-control::placeholder { color: #8a93a3; }
+html.dark .form-control:focus {
+    border-color: var(--tq-gold, #c9a227);
+    box-shadow: 0 0 0 3px rgba(201, 162, 39, .18);
+}
+html.dark .input-group-addon { background: #2b313c; border-color: #3a4150; color: #c7cee0; }
+
+/* ==========================================================================
+   Telequill map hover switch faceplate (device-link-map tooltip)
+   Two-row port layout; per-port green/grey, red when the whole switch is down.
+   ========================================================================== */
+.tq-face {
+    border: 1px solid #d8dbe0;
+    background: #f4f5f7;
+    border-radius: 10px;
+    padding: 12px 14px 10px;
+    margin: 8px 0;
+    display: block;          /* own line, below the title text */
+    width: fit-content;
+}
+.tq-face-model {
+    font-size: 11px;
+    font-weight: 500;
+    color: #5a6273;
+    margin-bottom: 8px;
+    letter-spacing: .02em;
+    text-transform: none;
+}
+.tq-face-rows { display: flex; flex-direction: column; gap: 12px; }
+.tq-face-row { display: flex; gap: 5px; }
+.tq-face-port { width: 20px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tq-face-num { font-size: 9px; line-height: 1; color: #8a91a3; }
+.tq-face-jack {
+    width: 18px;
+    height: 14px;
+    border-radius: 2px;
+    position: relative;
+    background: #b9bec7;
+}
+.tq-face-jack::after {
+    content: "";
+    position: absolute;
+    left: 5px;
+    bottom: 0;
+    width: 8px;
+    height: 4px;
+    border-radius: 0 0 2px 2px;
+    background: rgba(0, 0, 0, .18);
+}
+.tq-face-jack.j-up { background: #2bb673; }
+.tq-face-jack.j-down { background: #b9bec7; }
+.tq-face-jack.j-red { background: #e24b4a; }
+.tq-face-down .tq-face-model { color: #c0392b; }
+
+/* dark mode */
+html.dark .tq-face { background: #272b30; border-color: #3a4150; }
+html.dark .tq-face-model { color: #aab2c5; }
+html.dark .tq-face-num { color: #8a93a3; }
+html.dark .tq-face-jack { background: #4a5160; }
+html.dark .tq-face-jack.j-up { background: #2bb673; }
+html.dark .tq-face-jack.j-down { background: #4a5160; }
+html.dark .tq-face-jack.j-red { background: #e24b4a; }
+html.dark .tq-face-down .tq-face-model { color: #ff9c9c; }
+
+/* ---------- header, 1200-1399px: the menu, search and user icons only just miss one row ----------
+   (LibreNMS' newer header has a wider search and extra user icons). Narrow the search box so the
+   header stays on a single line until the hamburger menu takes over below 1200px. */
+@media (min-width: 1200px) and (max-width: 1399px) {
+    .navbar-default .global-search .form-control,
+    .navbar-default .global-search input { width: 140px !important; }
+}
+
+/* ---------- dashboard on tablet & phone (GridStack) ----------
+   LibreNMS replaced gridster with GridStack (20 columns, absolutely positioned items), so the
+   gridster rules above no longer match. Below 1200px the widgets flow in a simple CSS grid
+   instead: 2 columns on tablet, 1 on phone. Only CSS, so the saved dashboard layout is untouched. */
+@media (max-width: 1199px) {
+    .grid-stack {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        height: auto !important;
+        min-height: 0 !important;
+        padding: 0 5px;
+    }
+    .grid-stack > .grid-stack-item {
+        position: relative !important;
+        inset: auto !important;
+        top: auto !important;
+        left: auto !important;
+        width: auto !important;
+        min-height: 220px;
+        transform: none !important;
+    }
+    /* wide widgets (12+ of 20 columns) take the whole row */
+    .grid-stack > .grid-stack-item:is([gs-w="12"], [gs-w="13"], [gs-w="14"], [gs-w="15"], [gs-w="16"],
+        [gs-w="17"], [gs-w="18"], [gs-w="19"], [gs-w="20"]) { grid-column: 1 / -1; }
+    .grid-stack > .grid-stack-item > .grid-stack-item-content { inset: 0 !important; }
+}
+@media (max-width: 767px) {
+    .grid-stack { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    /* size widgets for a phone instead of the desktop row height */
+    .grid-stack > .grid-stack-item { height: 340px !important; min-height: 0; }
+    .grid-stack > .grid-stack-item:is([gs-h="1"], [gs-h="2"]) { height: 220px !important; }
+    .grid-stack > .grid-stack-item:is([data-type="worldmap"], [data-type*="map"]:not([data-type="availability-map"])) { height: 360px !important; }
+}

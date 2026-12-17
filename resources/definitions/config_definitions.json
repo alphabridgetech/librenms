@@ -7915,6 +7915,59 @@
             "section": "default_snmp",
             "order": 12,
             "type": "password"
+        },
+        "autodiscovery.scan_interval": {
+          "type": "integer",
+          "default": 0,
+          "units": "m",
+          "group": "discovery",
+          "section": "autodiscovery",
+          "order": 1,
+          "validate": {
+            "value": "integer|min:0"
+          }
+        },
+        "chatbot.endpoint": {
+          "default": null,
+          "group": "chatbot",
+          "section": "general",
+          "order": 3,
+          "type": "text",
+          "validate": {
+            "value": ["nullable", "url"]
+          }
+        },
+        "chatbot.model": {
+          "default": null,
+          "group": "chatbot",
+          "section": "general",
+          "order": 4,
+          "type": "text"
+        },
+        "chatbot.provider": {
+          "default": "gemini",
+          "group": "chatbot",
+          "section": "general",
+          "order": 1,
+          "type": "select",
+          "options": {
+            "gemini": "Google Gemini",
+            "openai": "OpenAI-compatible (OpenAI, Ollama, LM Studio, Groq, ...)"
+          }
+        },
+        "chatbot.enabled": {
+          "default": true,
+          "group": "chatbot",
+          "section": "general",
+          "order": 0,
+          "type": "boolean"
+        },
+        "chatbot.api_key": {
+          "default": null,
+          "group": "chatbot",
+          "section": "general",
+          "order": 2,
+          "type": "password"
         }
     }
 }

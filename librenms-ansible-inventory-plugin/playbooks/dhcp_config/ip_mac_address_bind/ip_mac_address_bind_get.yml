@@ -1,0 +1,319 @@
+# ==========================================
+# ip_mac_address_bind_get.yml
+# Created on Nov 26, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Get DHCP IP MAC Address Bindings
+# =============================================================================
+#
+# Description:
+# Reads DHCP IP MAC address bindings from `show ip dhcpd ip-bind json`.
+#
+# GUI Fields:
+#   Name, IP Address, MAC Address
+#
+# Command:
+#   show ip dhcpd ip-bind json
+#
+# Output:
+#   output/<switch_ip>_ip_mac_address_bind_get.yml
+# =============================================================================
+
+- name: Get DHCP IP MAC address bindings
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for DHCP IP MAC address bindings get
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/ip_mac_address_bind_get_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import ipaddress
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'(?:[>#]|\(config(?:-[^)]+)?\))\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output through pagination until the prompt returns.
+          # Space continues pages; Enter is also accepted by the switch.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=60):
+              output = ""
+              deadline = time.monotonic() + timeout
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run a CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=60):
+              shell.send(command + "\n")
+              output = read_until_prompt(shell, stage, timeout)
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse DHCP binding JSON into GUI table field names.
+          # --------------------------------------------------------------
+          def parse_bindings(output):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start < 0 or end < start:
+                  raise ValueError("DHCP IP MAC binding JSON array not found")
+
+              try:
+                  entries = json.loads(clean[start:end + 1])
+                  if not isinstance(entries, list):
+                      raise ValueError(
+                          "DHCP IP MAC binding command did not return a JSON array"
+                      )
+              except json.JSONDecodeError:
+                  # Recover complete records if syslog interrupts array separators.
+                  decoder = json.JSONDecoder()
+                  entries = []
+                  position = start + 1
+                  while position < len(clean):
+                      object_start = clean.find("{", position)
+                      if object_start < 0 or object_start > end:
+                          break
+                      try:
+                          entry, object_end = decoder.raw_decode(clean, object_start)
+                      except json.JSONDecodeError:
+                          position = object_start + 1
+                          continue
+                      if isinstance(entry, dict) and "pname" in entry:
+                          entries.append(entry)
+                          position = object_end
+                      else:
+                          position = object_start + 1
+
+              bindings = []
+              for entry in entries:
+                  if not isinstance(entry, dict):
+                      raise ValueError("Unexpected DHCP binding JSON entry")
+                  required = ("pname", "ip", "mac")
+                  missing = [key for key in required if entry.get(key) is None]
+                  if missing:
+                      raise ValueError(
+                          "DHCP binding entry is missing fields: "
+                          + ", ".join(missing)
+                      )
+
+                  try:
+                      address = str(ipaddress.IPv4Address(str(entry["ip"]).strip()))
+                  except ipaddress.AddressValueError as exc:
+                      raise ValueError(
+                          f"Invalid binding IP address: {entry['ip']!r}"
+                      ) from exc
+
+                  mac = str(entry["mac"]).strip().lower()
+                  if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+                      raise ValueError(f"Invalid binding MAC address: {entry['mac']!r}")
+
+                  bindings.append({
+                      "Name": str(entry["pname"]).strip(),
+                      "IP Address": address,
+                      "MAC Address": mac
+                  })
+
+              return bindings
+
+
+          ssh = None
+          shell = None
+          stage = "SSH connection"
+          try:
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Login lands in privileged mode (#) on these switches; "enable"
+              # there asks for a password and hangs, so only send it from ">".
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "show DHCP IP MAC address bindings"
+              output = run_command(
+                  shell,
+                  "show ip dhcpd ip-bind json",
+                  stage,
+                  timeout=90
+              )
+
+              stage = "parse DHCP IP MAC address bindings"
+              bindings = parse_bindings(output)
+              print(json.dumps({
+                  "ip": HOST,
+                  "bindings": bindings,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute DHCP IP MAC address bindings get script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/ip_mac_address_bind_get_exec_{{ ansible_host }}.py"
+      register: ip_mac_address_bind_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert DHCP IP MAC address bindings result to JSON
+      ansible.builtin.set_fact:
+        ip_mac_address_bind_result: "{{ ip_mac_address_bind_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display DHCP IP MAC address bindings result
+      ansible.builtin.debug:
+        var: ip_mac_address_bind_result
+      when: ip_mac_address_bind_result.status == "success"
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save DHCP IP MAC address bindings result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_ip_mac_address_bind_get.yml"
+        content: |
+          {{ ip_mac_address_bind_result | to_nice_yaml(sort_keys=False) }}
+      when: ip_mac_address_bind_result.status == "success"
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if DHCP IP MAC address bindings get failed
+      ansible.builtin.fail:
+        msg: >-
+          DHCP IP MAC address bindings GET failed during
+          {{ ip_mac_address_bind_result.stage | default('execution') }}:
+          {{ ip_mac_address_bind_result.error | default('Unknown error') }}
+      when: ip_mac_address_bind_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display report path
+      ansible.builtin.debug:
+        msg: >
+          DHCP IP MAC address bindings retrieved successfully. Result saved to
+          output/{{ ansible_host }}_ip_mac_address_bind_get.yml
+      when: ip_mac_address_bind_result.status == "success"

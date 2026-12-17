@@ -1,3 +1,11 @@
+{{-- 100G V1 switches have their own VLAN CLI and playbooks (vlan/switchv1alphabridge/100g/vlan_config). --}}
+@php
+    $vlanCaps = \App\Services\DeviceCapabilities::forHostname($device->hostname);
+    $vlan100g = ($vlanCaps['family'] ?? null) === 'switchv1alphabridge' && ($vlanCaps['speed_slug'] ?? null) === '100g';
+@endphp
+@if ($vlan100g)
+    @include('device.tabs.config.vlan100gconfig')
+@else
 <style>
     .spinner-border {
         width: 16px;
@@ -1377,3 +1385,4 @@
         return regex.test(value);
     }
 </script>
+@endif

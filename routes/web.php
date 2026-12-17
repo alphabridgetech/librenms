@@ -123,8 +123,12 @@ Route::get(
     [TftpDownloadController::class, 'download']
 )->name('tftp.download');
 
-Route::post('/license/upload', [LicenceController::class, 'licenceUpload'])->name('license.upload');
-Route::post('/license/upload-key', [LicenceController::class, 'uploadPublicKey'])->name('license.upload-key');
+// Licence uploads: logged-in admins only (not behind 'license', so an
+// expired/invalid licence can still be replaced from the licence error page).
+Route::middleware(['auth', 'can:admin'])->group(function () {
+    Route::post('/license/upload', [LicenceController::class, 'licenceUpload'])->name('license.upload');
+    Route::post('/license/upload-key', [LicenceController::class, 'uploadPublicKey'])->name('license.upload-key');
+});
 
 // ZTP: public endpoint — called by the switch during boot (no auth required)
 Route::get('/ztp/config/{mac}', [ZtpController::class, 'serveConfig'])->name('ztp.config');
@@ -175,6 +179,7 @@ Route::middleware(['auth', 'license'])->group(function () {
             'licenseKey' => $license['license_key'] ?? 'N/A',
             'licenseFileInfo' => $licenseFileInfo,
             'licenseFileContent' => $licenseFileContent,
+            'usage' => \App\Services\LicenceLimits::usage(),
         ]);
     })->name('license.smenu');
 
@@ -402,7 +407,18 @@ Route::middleware(['auth', 'license'])->group(function () {
     Route::post('ztp/{ztp}/reset', [ZtpController::class, 'resetStatus'])->name('ztp.reset');
 
 
-    //kunal add 
+    //kunal add
+    // Saved chats (registered before the resource so "conversations" is not taken as {chatbot})
+    Route::prefix('chatbot/conversations')->name('chatbot.conversations.')->group(function () {
+        Route::get('/', [ChatBotController::class, 'conversations'])->name('index');
+        Route::get('{id}', [ChatBotController::class, 'showConversation'])->whereNumber('id')->name('show');
+        Route::patch('{id}', [ChatBotController::class, 'renameConversation'])->whereNumber('id')->name('rename');
+        Route::delete('{id}/messages', [ChatBotController::class, 'clearConversation'])->whereNumber('id')->name('clear');
+        Route::delete('{id}', [ChatBotController::class, 'deleteConversation'])->whereNumber('id')->name('delete');
+        Route::post('{id}/confirm', [ChatBotController::class, 'confirmAction'])->whereNumber('id')->name('confirm');
+        Route::post('{id}/cancel', [ChatBotController::class, 'cancelAction'])->whereNumber('id')->name('cancel');
+        Route::post('{id}/resend', [ChatBotController::class, 'resend'])->whereNumber('id')->name('resend');
+    });
     Route::resource('chatbot', ChatBotController::class);
     Route::post('chatbot/messages', [ChatBotController::class, 'message'])
     ->name('chatbot.message');
@@ -537,12 +553,22 @@ Route::middleware(['auth', 'license'])->group(function () {
     Route::post('/device/{device}/edit/wireless-sensors/{wirelessSensor}', [Device\EditWirelessSensorsController::class, 'update'])->name('device.edit.wireless-sensors.update')->scopeBindings()->whereNumber('wirelessSensor');
     Route::post('/device/{device}/rediscover', [DeviceController::class, 'rediscover'])->name('device.rediscover');
 
+    // Telequill: its own legacy pages (upstream removed the catch-all LegacyController)
+    Route::any('{page}/{vars?}', \App\Http\Controllers\Telequill\LegacyPageController::class)
+        ->whereIn('page', ['addbulkhost', 'ajax_csv_template', 'telequill_chatbot'])->where('vars', '.*')->name('telequill.legacy');
+    Route::any('delhost/{vars?}', \App\Http\Controllers\Telequill\LegacyPageController::class)
+        ->defaults('page', 'delhost')->where('vars', '.*')->middleware('can:admin')->name('telequill.delhost');
+    // Telequill: bulk delete from the legacy delete page
+    Route::post('/delhost/bulk', \App\Http\Controllers\DeviceBulkDeleteController::class)->middleware('can:admin')->name('delhost.bulk');
     Route::get('/device/delete', [DeviceController::class, 'deleteIndex'])->name('device.delete');
     Route::prefix('device/{device}')->name('device.')->group(function (): void {
         Route::get('delete', [DeviceController::class, 'deleteConfirm'])->name('delete.confirm');
         Route::delete('', [DeviceController::class, 'destroy'])->name('destroy');
 
         Route::get('', [DeviceController::class, 'index'])->whereNumber('device')->name('overview');
+        // Telequill: device Configuration tab, sub pages are passed as {vars} (ConfigurationController reads route('vars'))
+        Route::match(['get', 'post'], 'configuration/{vars?}', [DeviceController::class, 'index'])
+            ->whereNumber('device')->defaults('tab', 'configuration')->where('vars', '.*')->name('configuration');
         foreach (['accesspoints', 'capture', 'config', 'inventory', 'latency', 'mef', 'munin', 'nac', 'notes', 'printer', 'processes', 'services', 'tnmsne', 'vlans', 'vm', 'vulnerabilities'] as $tab) {
             Route::get($tab, [DeviceController::class, 'index'])
                 ->whereNumber('device')->defaults('tab', $tab)->name($tab);
@@ -614,12 +640,13 @@ Route::middleware(['auth', 'license'])->group(function () {
     });
 
     // legacy device urls (/device/device=1/tab=ports/, /device/hostname, /device/1/ports/detail)
-    Route::get('device/{device}/{tab?}/{vars?}', [DeviceController::class, 'legacy'])->where('vars', '.*')->name('device.legacy');
+    Route::get('device/{device}/{tab?}/{vars?}', [DeviceController::class, 'legacy'])->where('vars', '.*')->name('device'); // Telequill: keep the old 'device' route name, Telequill views build links with route('device', ...)
 
     // Maps
     Route::get('fullscreenmap', [Maps\FullscreenMapController::class, 'fullscreenMap'])->name('maps.fullscreen');
     Route::get('availability-map', [Maps\AvailabilityMapController::class, 'availabilityMap'])->name('maps.availability');
     Route::get('map/{vars?}', [Maps\NetMapController::class, 'netMap'])->name('maps.network');
+    Route::get('map3d/{vars?}', [\App\Http\Controllers\Telequill\NetMap3dController::class, 'show'])->name('map3d')->where('vars', '.*');
     Route::prefix('maps')->group(function (): void {
         Route::resource('custom', CustomMapController::class, ['as' => 'maps'])
             ->parameters(['custom' => 'map'])->except('create');

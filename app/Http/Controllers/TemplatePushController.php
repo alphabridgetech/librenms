@@ -26,7 +26,7 @@ class TemplatePushController extends Controller
     {
         $this->authorize('create', \App\Models\CustomMib::class);
         
-        $devices = Device::orderBy('hostname')->get(['device_id', 'hostname', 'overwrite_ip', 'sysName', 'display', 'ip', 'hardware']);
+        $devices = Device::orderBy('hostname')->get(['device_id', 'hostname', 'overwrite_ip', 'sysName', 'display', 'ip', 'hardware', 'status', 'disabled']);
         
         $templates = [];
         try {

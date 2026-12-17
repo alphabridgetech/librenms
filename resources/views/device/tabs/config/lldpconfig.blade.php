@@ -1,3 +1,11 @@
+{{-- 100G V1 switches have their own LLDP CLI and playbooks (lldp/switchv1alphabridge/100g). --}}
+@php
+    $lldpCaps = \App\Services\DeviceCapabilities::forHostname($device->hostname);
+    $lldp100g = ($lldpCaps['family'] ?? null) === 'switchv1alphabridge' && ($lldpCaps['speed_slug'] ?? null) === '100g';
+@endphp
+@if ($lldp100g)
+    @include('device.tabs.config.lldp100gconfig')
+@else
 <style>
     .spinner-border {
         width: 16px;
@@ -426,3 +434,4 @@
     /* AUTO LOAD */
     loadLldpConfig();
 </script>
+@endif

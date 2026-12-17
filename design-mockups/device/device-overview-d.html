@@ -1,0 +1,61 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design D</title><link rel="stylesheet" href="../layout/theme.css"></head><body><span id="menu"></span><div class="top">
+  <a href="#menu" class="burger">☰</a>
+  <img class="logo" src="../layout/logo.svg" alt="Telequill">
+  <div class="nav"><span class="ni"><span class="ico"></span>Overview <span class=car>▾</span></span><span class="ni active"><span class="ico"></span>Devices <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Maps <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Ports <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Health <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Services <span class=car>▾</span></span><span class="ni"><span class="ico"></span>Chatbot</span><span class="ni"><span class="ico"></span>Backup</span><span class="ni"><span class="ico"></span>Alerts <span class=car>▾</span></span></div>
+  <div class="search">Global search…</div>
+  <div class="round" title="Mute alarm sound">🔊</div>
+  <div class="round">!<b>18</b></div>
+  <div class="round">⚙</div>
+  <div class="avatar">KV</div>
+</div>
+<div class="page">
+<style>
+.page{padding-top:0}
+.d-hero{margin:0 -24px;padding:26px 24px 70px;background:linear-gradient(120deg,#1b2552 0%,#2a3a80 60%,#c9a227 140%);color:#fff;position:relative}
+.d-hero .crumb{color:#aeb6d4;margin-bottom:12px}.d-hero .crumb b{color:#fff}
+.d-row{display:flex;align-items:center;gap:18px}
+.d-ic{width:72px;height:72px;border-radius:50%;background:#fff;color:var(--navy);display:grid;place-items:center;font-weight:800;font-size:22px;border:4px solid var(--gold)}
+.d-hero h2{font-size:28px}.d-hero .m{color:#cfd5ee;margin-top:4px}
+.d-up{background:#1f9d55;color:#fff;border-radius:20px;padding:3px 12px;font-size:12px;font-weight:700;margin-left:8px;vertical-align:middle}
+.d-act{margin-left:auto;display:flex;gap:8px}.d-act span{background:rgba(255,255,255,.14);border-radius:8px;padding:9px 16px;font-weight:600}.d-act span.g{background:#fff;color:var(--navy)}
+.d-strip{margin:-48px 0 0;position:relative;background:#fff;border:1px solid var(--line);border-radius:14px;display:grid;grid-template-columns:repeat(6,1fr);box-shadow:0 10px 30px rgba(27,37,82,.08)}
+.d-strip div{padding:16px 18px;border-right:1px solid var(--line)}.d-strip div:last-child{border:0}
+.d-strip span{display:block;color:var(--muted);font-size:11.5px;font-weight:600}.d-strip b{display:block;font-size:20px;margin-top:4px}
+.d-tabs{display:flex;gap:2px;margin:18px 0 14px;background:#e9ecf3;border-radius:10px;padding:4px;width:max-content;max-width:100%;overflow:hidden}
+.d-tabs a{padding:7px 14px;border-radius:8px;font-weight:600;color:var(--muted);white-space:nowrap}.d-tabs a.on{background:#fff;color:var(--navy);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.d-main{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.d-c{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;min-width:0}.d-c h3{font-size:14.5px;margin-bottom:12px;display:flex;justify-content:space-between}
+.span2{grid-column:span 2}
+.hb{margin-bottom:12px}.hb .r{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:5px}.hb .r b{font-weight:700}
+.hb .bar{height:8px;background:#eef1f6;border-radius:5px;overflow:hidden}.hb .bar i{display:block;height:100%;border-radius:5px}
+table.pt{width:100%;border-collapse:collapse}.pt td,.pt th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:12.5px}.pt th{font-size:11px;color:var(--muted);text-transform:uppercase}
+@media(max-width:767px){.d-row{flex-wrap:wrap}.d-act{margin-left:0;width:100%}.d-strip{grid-template-columns:repeat(2,1fr)}.d-strip div:nth-child(2n){border-right:0}.d-strip div{border-bottom:1px solid var(--line)}.d-main{grid-template-columns:1fr}.span2{grid-column:auto}.d-tabs{overflow-x:auto;width:auto}.d-hero{margin:0 -12px;padding:20px 12px 64px}}
+</style>
+ <div class="d-hero"><div class="crumb">Devices › <b>ISPL</b></div>
+  <div class="d-row"><div class="d-ic">AS</div><div><h2>ISPL <span class="d-up">● UP</span></h2><div class="m">192.168.4.206 &nbsp;·&nbsp; AS228T mother card &nbsp;·&nbsp; Firmware 2.2.0D Build 171232</div></div>
+   <div class="d-act"><span class="g">Rediscover</span><span>Edit</span><span>Backup</span><span>⋮</span></div></div></div>
+ <div class="d-strip"><div><span>Uptime</span><b>4 d 18 h</b></div><div><span>Ports up</span><b style="color:var(--ok)">6 / 35</b></div><div><span>Open alerts</span><b style="color:var(--crit)">3</b></div><div><span>CPU</span><b>16 %</b></div><div><span>Memory</span><b>52 %</b></div><div><span>Temperature</span><b>33 °C</b></div></div>
+ <div class="d-tabs"><a class="on">Overview</a><a>Graphs</a><a>Health</a><a>Ports</a><a>VLANs</a><a>STP</a><a>Inventory</a><a>Logs</a><a>Alerts</a><a>Latency</a><a>Config</a></div>
+ <div class="d-main">
+  <div class="d-c span2"><h3>Traffic <span class="sub">Last 24 hours</span></h3>
+   <svg viewBox="0 0 600 160" preserveAspectRatio="none" style="width:100%;height:160px"><path d="M0,120 C60,110 90,90 150,96 S240,70 300,80 400,52 460,66 560,48 600,56 L600,160 0,160Z" fill="#2f6fde" fill-opacity=".1"/><path fill="none" stroke="#2f6fde" stroke-width="2.4" d="M0,120 C60,110 90,90 150,96 S240,70 300,80 400,52 460,66 560,48 600,56"/><path fill="none" stroke="#c9a227" stroke-width="2.4" stroke-dasharray="6 5" d="M0,138 C80,132 120,124 200,126 S330,110 400,112 500,100 600,102"/></svg>
+   <div class="sub" style="display:flex;gap:18px"><span><b style="color:#2f6fde">━</b> Inbound 6.0 kbps</span><span><b style="color:#c9a227">┅</b> Outbound 16.4 kbps</span></div></div>
+  <div class="d-c"><h3>Health</h3>
+   <div class="hb"><div class="r"><span>CPU</span><b>16 %</b></div><div class="bar"><i style="width:16%;background:var(--ok)"></i></div></div>
+   <div class="hb"><div class="r"><span>Memory</span><b>52 %</b></div><div class="bar"><i style="width:52%;background:var(--warn)"></i></div></div>
+   <div class="hb"><div class="r"><span>Temperature</span><b>33 °C</b></div><div class="bar"><i style="width:33%;background:var(--info)"></i></div></div>
+   <div class="hb"><div class="r"><span>Humidity</span><b>30 %</b></div><div class="bar"><i style="width:30%;background:var(--info)"></i></div></div>
+   <div class="hb" style="margin:0"><div class="r"><span>Fans 9/9 · Voltage 12 V</span><span class="pill warn">PSU unknown</span></div></div></div>
+  <div class="d-c span2"><h3>Active ports <span class="sub" style="color:var(--info);font-weight:600">All 35 ports ›</span></h3>
+   <table class="pt"><tr><th>Port</th><th>Status</th><th>Speed</th><th>In / Out</th><th>VLAN</th></tr>
+    <tr><td><b>GigaEthernet0/1</b></td><td><span class="pill ok">Up</span></td><td>1 Gbps</td><td>2.89 k / 5.84 kbps</td><td>400</td></tr>
+    <tr><td><b>GigaEthernet0/2</b></td><td><span class="pill ok">Up</span></td><td>1 Gbps</td><td>1.14 k / 1.04 kbps</td><td>5 VLANs</td></tr>
+    <tr><td><b>GigaEthernet0/7</b></td><td><span class="pill ok">Up</span></td><td>1 Gbps</td><td>0.4 k / 0.6 kbps</td><td>1</td></tr>
+    <tr><td><b>GigaEthernet0/25</b></td><td><span class="pill ok">Up</span></td><td>10 Gbps</td><td>1.2 k / 3.1 kbps</td><td>200</td></tr></table></div>
+  <div class="d-c"><h3>Recent events</h3>
+   <div class="lst" style="font-size:12.5px;line-height:2.1"><div><span class="pill crit">Down</span> Gi0/28 <span class="sub" style="float:right">10:05</span></div><div><span class="pill crit">Down</span> Gi0/27 <span class="sub" style="float:right">10:05</span></div><div><span class="pill crit">Down</span> Port-agg1 <span class="sub" style="float:right">10:05</span></div><div><span class="pill info">Info</span> Rediscovered <span class="sub" style="float:right">10:01</span></div></div></div>
+ </div>
+ <div class="foot"><span>Telequill NMS · Alpha Bridge Technologies Pvt Ltd.</span><span>Design D – hero banner style · port rates are samples</span></div>
+</div><div class="mtabs"><a><span class="ico"></span>Home</a><a class="on"><span class="ico"></span>Devices</a><a><span class="ico"></span>Alerts</a><a><span class="ico"></span>Ports</a><a href="#menu"><span class="ico"></span>More</a></div>
+</body></html>

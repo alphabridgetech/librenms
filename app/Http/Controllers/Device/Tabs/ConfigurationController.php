@@ -39,8 +39,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use LibreNMS\Interfaces\UI\DeviceTab;
+use App\Http\Middleware\TelequillDeviceAccess;
+use App\Services\ChatbotApi;
+use App\Services\SwitchSsh;
 use Illuminate\Support\Facades\File;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 class ConfigurationController implements DeviceTab
 {
@@ -118,17 +120,51 @@ class ConfigurationController implements DeviceTab
     $tftpServer = $request->getHost();
 
         
+        // Tabs this switch doesn't support (resources/definitions/
+        // config_module_support.yaml) are left out of the menu, and opening
+        // one by its url shows a notice instead of the page.
+        $submenu = $this->supportedTabs($device, [
+            $this->getTabs($device),
+            'Basic Configuration'  => $this->getbasicconfigTabs($device),
+            'L2 Configuration'  => $this->getl2configTabs($device),
+            'L3 Configuration'  => $this->getl3configTabs($device),
+            'Port Configuration'  => $this->getportconfigTabs($device),
+            'System Management'  => $this->getsysmanageconfigTabs($device),
+        ]);
+
+        $unsupportedTab = null;
+        if (!\App\Services\DeviceCapabilities::supports($device, $tab)) {
+            $unsupportedTab = $tab;
+            $tab = 'notsupported';
+        }
+
+        // Every Configuration page drives the switch through the /api/v0
+        // configuration routes: admins may configure any device, other users
+        // only devices granted to them (TelequillDeviceAccess). Show a notice
+        // instead of forms that would only fail for users without permission.
+        $canConfigure = $request->user() && TelequillDeviceAccess::canConfigure($request->user(), $device);
+        if (! $canConfigure) {
+            $tab = 'noaccess';
+        }
+
+        // Nearly every Configuration page logs in to the switch over SSH. When
+        // SSH is off, say so instead of showing empty forms and failed calls.
+        $sshCheck = null;
+        if ($canConfigure && $tab !== 'notsupported') {
+            $sshCheck = SwitchSsh::check($device->hostname, $request->boolean('recheck'));
+            if (! $sshCheck['ok']) {
+                $tab = 'nossh';
+            }
+        }
+
         return array_merge([
             'tab' => $tab,
+            'unsupported_tab' => $unsupportedTab,
+            'ssh_check' => $sshCheck,
+            'ssh_message' => $sshCheck && ! $sshCheck['ok'] ? SwitchSsh::message($sshCheck) : null,
             'details' => $this->detail,
             
-            'submenu' => [
-                $this->getTabs($device),
-                'Basic Configuration'  => $this->getbasicconfigTabs($device),
-                'L2 Configuration'  => $this->getl2configTabs($device),
-                'Port Configuration'  => $this->getportconfigTabs($device),
-                'System Management'  => $this->getsysmanageconfigTabs($device),
-            ],
+            'submenu' => $submenu,
             'tftpServer' => $tftpServer,
             'tftp_files' => $tftpFiles,
             'backup_time' => \DB::table('config')->where('config_name', 'backup_time')->value('config_value') ?: '01:30',
@@ -136,7 +172,7 @@ class ConfigurationController implements DeviceTab
             'backup_retention_days' => \DB::table('config')->where('config_name', 'backup_retention_days')->value('config_value') ?: 30,
             'config_backup_logs' => \App\Models\ConfigBackupLog::with('user')->where('device_id', $device->device_id)->latest()->limit(10)->get(),
             'interfaces' => $device->ports()->pluck('ifName')->toArray(),
-            'api_token' => $this->getUserLibreNMSToken(),
+            'api_token' => $canConfigure ? $this->getUserLibreNMSToken() : null,
             'dropdownLinks' => $this->pageLinks($request),
             'perPage' => $this->settings['perPage'],
             'sort' => $this->settings['sort'],
@@ -148,9 +184,20 @@ class ConfigurationController implements DeviceTab
 
      #------------------------------------------------------------
 
-    private function getUserLibreNMSToken()
+    /**
+     * The logged-in user's "Telequill UI (auto)" token (created if missing),
+     * shared with the chatbot. Kept separate from tokens handed out to external
+     * API users, so deleting or disabling those never breaks the web UI.
+     *
+     * Only called for users allowed to configure the device being viewed; the
+     * API still checks each request (TelequillDeviceAccess), so a non-admin's
+     * token only reaches the devices granted to them.
+     */
+    private function getUserLibreNMSToken(): ?string
     {
-        return \App\Services\TelequillUiToken::forCurrentUser();
+        $user = Auth::user();
+
+        return $user ? ChatbotApi::uiToken($user) : null;
     }
 
     private function portData(Device $device, Request $request): array
@@ -284,6 +331,22 @@ class ConfigurationController implements DeviceTab
 
 
    
+    /** $groups without the tabs $device doesn't support, and without groups left empty. */
+    private function supportedTabs(Device $device, array $groups): array
+    {
+        foreach ($groups as $header => $items) {
+            $items = array_values(array_filter($items, fn ($sm) => \App\Services\DeviceCapabilities::supports($device, $sm['url'])));
+
+            if ($items || is_int($header)) {
+                $groups[$header] = $items;
+            } else {
+                unset($groups[$header]);
+            }
+        }
+
+        return $groups;
+    }
+
     private function getTabs(Device $device): array
     {
         $tabs = [
@@ -336,6 +399,37 @@ class ConfigurationController implements DeviceTab
             $tabs[] = ['name' => __('Multiple Ring Protection'), 'url' => 'multipleringprotection'];
         }
 
+        // 100G switches: same order as the vendor's 100G L2 menu
+        // (the other L2 tabs are hidden there by config_module_support.yaml).
+        if ((\App\Services\DeviceCapabilities::for($device)['speed_slug'] ?? null) === '100g') {
+            $order = ['vlansconfig', 'stpconfig', 'igmpconfig', 'arpconfig', 'lldpconfig', 'portchannelconfig', 'dhcpsnoopingconfig'];
+            $rank = fn ($t) => ($i = array_search($t['url'], $order, true)) === false ? PHP_INT_MAX : $i;
+            usort($tabs, fn ($a, $b) => $rank($a) <=> $rank($b));
+        }
+
+        return $tabs;
+    }
+
+    public function getl3configTabs(Device $device): array
+    {
+        $tabs = [
+            ['name' => __('VLAN Interfaces and IP Addresses'), 'url' => 'vlansinterfaceandipadress'],
+            ['name' => __('VLAN Interface IPv6'), 'url' => 'vlaninterfaceipv6config'],
+            ['name' => __('Static Route'), 'url' => 'staticrouteconfig'],
+            ['name' => __('IPv6 Route'), 'url' => 'ipv6routeconfig'],
+            ['name' => __('OSPF'), 'url' => 'ospf100gconfig'],
+            ['name' => __('IGMP Proxy'), 'url' => 'igmpproxyconfig'],
+            ['name' => __('DHCP Configuration'), 'url' => 'dhcp100gconfig'],
+            ['name' => __('DHCP Client'), 'url' => 'dhcpclientconfig'],
+            ['name' => __('DHCP Server'), 'url' => 'dhcpserverconfig'],
+            ['name' => __('IPv6 DHCP Client'), 'url' => 'ipv6dhcpclientconfig'],
+            ['name' => __('IPv6 DHCP Server'), 'url' => 'ipv6dhcpserverconfig'],
+        ];
+
+        if ($device->macs()->exists()) {
+            
+        }
+
         return $tabs;
     }
 
@@ -344,6 +438,14 @@ class ConfigurationController implements DeviceTab
         $tabs = [
             ['name' => __('Port Configuration'), 'url' => 'portconfig'],
             ['name' => __('Rate Limit'), 'url' => 'ratelimitconfig'],
+            ['name' => __('Port Mirror'), 'url' => 'portmirrorconfig'],
+            ['name' => __('Keepalive'), 'url' => 'keepaliveconfig'],
+            ['name' => __('Loopback Detection'), 'url' => 'loopbackdetectionconfig'],
+            ['name' => __('Cable Information'), 'url' => 'cableinfoconfig'],
+            ['name' => __('Port Filter'), 'url' => 'portfilterconfig'],
+            ['name' => __('Storm Control'), 'url' => 'stormcontrolconfig'],
+            ['name' => __('Port Protect Group'), 'url' => 'portprotectgroupconfig'],
+            ['name' => __('Port Security'), 'url' => 'portsecurityconfig'],
         ];
 
         return $tabs;
@@ -417,7 +519,7 @@ class ConfigurationController implements DeviceTab
      */
     private function parseTab(Request $request): string
     {
-        if (preg_match('#view=([^/]+)#', $request->fullUrl(), $matches)) {
+        if (preg_match('#view=([^/?&]+)#', $request->fullUrl(), $matches)) {
             return match ($matches[1]) {
                 'neighbours' => 'links',
                 default => $matches[1],

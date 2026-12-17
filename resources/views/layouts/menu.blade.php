@@ -1,7 +1,7 @@
 <nav class="navbar navbar-default {{ $navbar }} navbar-sticky-top" role="navigation">
         <div class="navbar-header">
             <a class="navbar-brand" href="{{ route('home') }}">
-                <x-logo responsive="lg" :image="(string) \App\Facades\LibrenmsConfig::get('title_image', 'images/telequill_loginpage.svg')" class="tw:h-full tw:max-w-[170px]" />
+                <x-logo responsive="lg" :image="asset((string) \App\Facades\LibrenmsConfig::get('title_image', 'images/telequill_loginpage.svg'))" class="tw:h-full tw:max-w-[170px]" />
             </a>
             <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#navHeaderCollapse">
                 <span class="sr-only">{{ __('Toggle navigation') }}</span>

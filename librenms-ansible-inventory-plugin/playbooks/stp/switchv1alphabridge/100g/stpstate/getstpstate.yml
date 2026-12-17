@@ -1,0 +1,1190 @@
+# ============================================================================
+# File        : getstpstate.yml
+# Feature     : STP State - GET
+#               (Web UI: STP Config -> STP State)
+#
+# Runs "show stp-state json" and saves:
+#   - Root STP Config   (priority, MAC, hello time, max age, forward delay)
+#   - Local STP Config  (protocol type, priority, MAC, timers, max hops,
+#                        mst compatible, BPDU terminal, loop guard)
+#   - STP Port State    (port, role, state, cost, priority.port id, type)
+#
+# Device output (example):
+#   [{
+#     "RootSTPConfig":  { "SpanningTreePriority": "32768", ... },
+#     "LocalSTPConfig": { "ProtocolType": "3", "BPDUTerminal": "1", ... },
+#     "STPPortState":   [{ "Interface": "tg0/0/25", "State": " FWD ", ... }]
+#   }]
+#
+# Value mapping (change in "vars" if the device uses other codes):
+#   ProtocolType   : protocol_type_map   (0 Disable, 1 STP, 2 RSTP, 3 MSTP, 4 PVST)
+#   BPDUTerminal   : "0" -> Disable, anything else -> Enable
+#   LoopGuard      : "0" -> Disable, anything else -> Enable
+#   MstCompatible  : "0" -> Disable, anything else -> Enable
+#   State          : port_state_map      (FWD -> Forwarding, ...)
+#   The raw device value is kept next to each mapped value (*_code).
+#
+# Usage:
+#   ansible-playbook -i hosts/<ip>.yml \
+#     playbooks/stp/switchv1alphabridge/100g/stpstate/getstpstate.yml
+#
+# Output file:
+#   <output_dir>/<ip>_get_stp_state.yml
+#
+# ============================================================================
+
+- name: STP State - GET
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+
+    # ------------------------------------------------------------------------
+    # Paths
+    # ------------------------------------------------------------------------
+
+    # playbooks/stp/switchv1alphabridge/100g/<dir>/ -> plugin root
+    project_root: "{{ playbook_dir }}/../../../../.."
+
+    output_dir: "{{ project_root }}/output"
+    temp_dir: "{{ project_root }}/tmp"
+
+    python_bin: "{{ project_root }}/bin/python3"
+
+    script_path: "{{ temp_dir }}/get_stp_state_{{ inventory_hostname }}.py"
+
+    output_file: "{{ output_dir }}/{{ ansible_host }}_get_stp_state.yml"
+
+
+    # ------------------------------------------------------------------------
+    # Device command
+    # ------------------------------------------------------------------------
+
+    show_command: "show stp-state json"
+
+
+    # ------------------------------------------------------------------------
+    # Value mapping (device code -> Web UI text)
+    # ------------------------------------------------------------------------
+
+    protocol_type_map:
+      "0": Disable
+      "1": STP
+      "2": RSTP
+      "3": MSTP
+      "4": PVST
+
+    port_state_map:
+      FWD: Forwarding
+      LRN: Learning
+      DIS: Discarding
+      DSC: Discarding
+      BLK: Blocking
+      LIS: Listening
+
+
+  tasks:
+
+    # ========================================================================
+    # Create output directory
+    # ========================================================================
+
+    - name: Create output directory
+      ansible.builtin.file:
+        path: "{{ output_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Create temporary directory
+    # ========================================================================
+
+    - name: Create temporary directory
+      ansible.builtin.file:
+        path: "{{ temp_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Remove old output
+    # ========================================================================
+
+    - name: Remove previous output
+      ansible.builtin.file:
+        path: "{{ output_file }}"
+        state: absent
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Create Python script
+    # ========================================================================
+
+    - name: Create STP State GET Python script
+      ansible.builtin.copy:
+        dest: "{{ script_path }}"
+        mode: "0700"
+        content: |
+          import paramiko
+          import time
+          import re
+          import yaml
+          import sys
+          import json
+
+
+          # ==================================================================
+          # DEVICE INFORMATION
+          # ==================================================================
+
+          HOST = {{ ansible_host | to_json }}
+          USERNAME = {{ ansible_user | default('') | to_json }}
+          PASSWORD = {{ ansible_password | default('') | to_json }}
+
+          OUTPUT_FILE = {{ output_file | to_json }}
+
+
+          # ==================================================================
+          # PARAMETERS
+          # ==================================================================
+
+          SHOW_COMMAND = {{ show_command | to_json }}
+
+          PROTOCOL_TYPE_MAP = {{ protocol_type_map | to_json }}
+
+          PORT_STATE_MAP = {{ port_state_map | to_json }}
+
+
+          # ==================================================================
+          # ERROR PATTERNS
+          # ==================================================================
+
+          ERROR_PATTERNS = [
+
+              "unknown command",
+
+              "invalid command",
+
+              "invalid input",
+
+              "invalid syntax",
+
+              "syntax error",
+
+              "command incomplete",
+
+              "incomplete command",
+
+              "too many parameters",
+
+
+              "bad parameter",
+
+              "ambiguous command",
+
+              "%error:",
+
+              "%error "
+
+          ]
+
+
+          # ==================================================================
+          # PROMPT
+          #
+          #   Switch>   Switch#   Switch(config)#   Switch(config-tg0/0/3)#
+          # ==================================================================
+
+          PROMPT_RE = re.compile(r"[\w.\-]+(\([\w./\-]+\))?[#>]\s*$")
+
+
+          # ------------------------------------------------------------------
+          # Exact prompt of this device (set after login), e.g. for
+          # "AS300/56/XC#" it matches only that prompt and its config modes.
+          # ------------------------------------------------------------------
+
+          DEVICE_PROMPT_RE = PROMPT_RE
+
+
+          def make_prompt_re(prompt):
+
+              match = re.match(
+                  r"^(.*?)(\(.*\))?[#>]\s*$",
+                  prompt.strip()
+              )
+
+              if not match or not match.group(1):
+
+                  return PROMPT_RE
+
+              return re.compile(
+                  r"^"
+                  + re.escape(match.group(1))
+                  + r"(\([^)]*\))?[#>]\s*$"
+              )
+
+
+          # ==================================================================
+          # CHECK ERROR
+          # ==================================================================
+
+          def has_cli_error(output):
+
+              text = output.lower()
+
+              for pattern in ERROR_PATTERNS:
+
+                  if pattern in text:
+
+                      return True
+
+              return False
+
+
+          # ==================================================================
+          # PAGER / CLEAN OUTPUT
+          #
+          # Pager prompts seen on switches, e.g.
+          #   --More--
+          #   ....press ENTER to next line, Q to quit, other key to next page....
+          #
+          # clean_output() rebuilds the text the way a terminal shows it:
+          # removes ANSI escapes, applies backspaces and carriage returns
+          # (used by the pager to erase its own prompt) and removes any
+          # pager text that is left.
+          # ==================================================================
+
+          ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+          PAGER_PATTERNS = [
+
+              "--more--",
+
+              "-- more --",
+
+              "more:",
+
+              "press enter",
+
+              "press any key",
+
+              "other key",
+
+              "q to quit"
+          ]
+
+          PAGER_RE = re.compile(
+
+              r"-+\s*more\s*-+"
+              r"|more:"
+              r"|\.*\s*press\s.*?(\.{2,}|$)",
+
+              re.IGNORECASE
+          )
+
+
+          def has_pager(text):
+
+              text = text.lower()
+
+              for pattern in PAGER_PATTERNS:
+
+                  if pattern in text:
+
+                      return True
+
+              return False
+
+
+          def clean_output(text):
+
+              text = ANSI_RE.sub("", text)
+
+
+              # --------------------------------------------------------------
+              # Backspaces
+              # --------------------------------------------------------------
+
+              chars = []
+
+              for ch in text:
+
+                  if ch == "\x08":
+
+                      if chars and chars[-1] != "\n":
+
+                          chars.pop()
+
+                  else:
+
+                      chars.append(ch)
+
+              text = "".join(chars)
+
+
+              # --------------------------------------------------------------
+              # Carriage returns: keep what is finally visible on each line
+              # --------------------------------------------------------------
+
+              text = text.replace("\r\n", "\n")
+
+              lines = []
+
+              for line in text.split("\n"):
+
+                  parts = [
+                      x for x in line.split("\r")
+                      if x.strip()
+                  ]
+
+                  line = parts[-1] if parts else ""
+
+                  line = PAGER_RE.sub("", line)
+
+                  lines.append(line.rstrip())
+
+              return "\n".join(lines)
+
+
+          # ==================================================================
+          # READ SHELL
+          # ==================================================================
+
+          def read_shell(
+              shell,
+              quiet_time=1.0,
+              timeout=15
+          ):
+
+              buffer = ""
+
+              start_time = time.time()
+
+              last_data_time = time.time()
+
+              while time.time() - start_time < timeout:
+
+                  if shell.recv_ready():
+
+                      data = shell.recv(
+                          65535
+                      ).decode(
+                          errors="ignore"
+                      )
+
+                      buffer += data
+
+                      last_data_time = time.time()
+
+                  else:
+
+                      if (
+                          buffer
+                          and
+                          time.time() - last_data_time >= quiet_time
+                      ):
+
+                          break
+
+                      time.sleep(0.1)
+
+              return buffer
+
+
+          # ==================================================================
+          # CLEAR RECEIVE BUFFER
+          # ==================================================================
+
+          def clear_buffer(shell):
+
+              time.sleep(0.1)
+
+              while shell.recv_ready():
+
+                  shell.recv(65535)
+
+                  time.sleep(0.05)
+
+
+          # ==================================================================
+          # SEND COMMAND
+          #
+          # Returns when the prompt is back (and no more data arrives for
+          # prompt_wait seconds), or after quiet_time without data.
+          #
+          # Pager prompts are answered with a space. With auto_page=True
+          # (long outputs) a space is also sent whenever the output stops
+          # for page_idle seconds without the prompt being back.
+          # ==================================================================
+
+          def send_command(
+              shell,
+              command,
+              quiet_time=1.0,
+              timeout=20,
+              prompt_wait=0.2,
+              prompt_re=None,
+              auto_page=False,
+              page_idle=2.0
+          ):
+
+              if prompt_re is None:
+
+                  prompt_re = PROMPT_RE
+
+              clear_buffer(shell)
+
+              shell.send(
+                  command + "\n"
+              )
+
+              output = ""
+
+              answered = 0
+
+              nudges = 0
+
+              start_time = time.time()
+
+              last_data_time = time.time()
+
+              while time.time() - start_time < timeout:
+
+                  if shell.recv_ready():
+
+                      data = shell.recv(
+                          65535
+                      ).decode(
+                          errors="ignore"
+                      )
+
+                      output += data
+
+                      last_data_time = time.time()
+
+                      nudges = 0
+
+                      # ------------------------------------------------------
+                      # Pagination
+                      # ------------------------------------------------------
+
+                      if has_pager(
+                          output[answered:]
+                      ):
+
+                          shell.send(" ")
+
+                          answered = len(output)
+
+                  else:
+
+                      idle = time.time() - last_data_time
+
+                      if output:
+
+                          last_line = clean_output(
+                              output
+                          ).rstrip("\n").split("\n")[-1].strip()
+
+                          if (
+                              prompt_re.search(last_line)
+                              and
+                              idle >= prompt_wait
+                          ):
+
+                              break
+
+                          if (
+                              auto_page
+                              and
+                              idle >= page_idle
+                              and
+                              nudges < 3
+                          ):
+
+                              shell.send(" ")
+
+                              nudges += 1
+
+                              answered = len(output)
+
+                              last_data_time = time.time()
+
+                              continue
+
+                          if idle >= quiet_time:
+
+                              break
+
+                      time.sleep(0.05)
+
+              return output
+
+
+          # ==================================================================
+          # RUN SHOW COMMAND
+          # ==================================================================
+
+          def get_stp_state_output(shell):
+
+              output = send_command(
+
+                  shell,
+
+                  SHOW_COMMAND,
+
+                  quiet_time=10,
+
+                  timeout=120,
+
+                  prompt_wait=0.5,
+
+                  prompt_re=DEVICE_PROMPT_RE,
+
+                  auto_page=True
+              )
+
+              if has_cli_error(
+                  output
+              ):
+
+                  raise Exception(
+                      "Command failed: "
+                      + SHOW_COMMAND
+                      + "\n"
+                      + clean_output(output).strip()
+                  )
+
+              return clean_output(output)
+
+
+          # ==================================================================
+          # EXTRACT JSON
+          #
+          # The output also contains the echoed command, syslog lines like
+          #   Jan  6 04:52:51.706925 <6> klish[11117]: %CLISH-COMMAND-START: ...
+          # and the prompt. Syslog lines are removed, then the text from the
+          # first "[" / "{" to the last "]" / "}" is parsed as JSON.
+          # ==================================================================
+
+          SYSLOG_RE = re.compile(
+              r"^\s*[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}.*<\d+>"
+          )
+
+
+          def extract_json(text):
+
+              lines = [
+                  line for line in text.splitlines()
+                  if not SYSLOG_RE.match(line)
+              ]
+
+              text = "\n".join(lines)
+
+              starts = [
+                  i for i in (text.find("["), text.find("{"))
+                  if i >= 0
+              ]
+
+              if not starts:
+
+                  raise Exception(
+                      "No JSON found in output:\n" + text.strip()
+                  )
+
+              start = min(starts)
+
+              end = max(
+                  text.rfind("]"),
+                  text.rfind("}")
+              )
+
+              if end <= start:
+
+                  raise Exception(
+                      "Incomplete JSON in output:\n" + text.strip()
+                  )
+
+              try:
+
+                  data = json.loads(
+                      text[start:end + 1]
+                  )
+
+              except Exception as exc:
+
+                  raise Exception(
+                      "Invalid JSON from device: "
+                      + str(exc)
+                      + "\n"
+                      + text[start:end + 1]
+                  )
+
+              if isinstance(data, list):
+
+                  if not data:
+
+                      raise Exception(
+                          "Empty JSON list from device"
+                      )
+
+                  data = data[0]
+
+              return data
+
+
+          # ==================================================================
+          # VALUE HELPERS
+          # ==================================================================
+
+          def val(data, key):
+
+              value = data.get(key, "")
+
+              if value is None:
+
+                  return ""
+
+              return str(value).strip()
+
+
+          def enable_disable(value):
+
+              if value == "":
+
+                  return ""
+
+              return "Disable" if value == "0" else "Enable"
+
+
+          # ==================================================================
+          # BUILD RESULT (Web UI sections)
+          # ==================================================================
+
+          def build_root_config(data):
+
+              root = data.get("RootSTPConfig", {}) or {}
+
+              return {
+
+                  "spanning_tree_priority": val(root, "SpanningTreePriority"),
+
+                  "mac_address": val(root, "MACAddress"),
+
+                  "hello_time": val(root, "HelloTime"),
+
+                  "max_age": val(root, "MaxAge"),
+
+                  "forward_delay": val(root, "ForwardDelay")
+              }
+
+
+          def build_local_config(data):
+
+              local = data.get("LocalSTPConfig", {}) or {}
+
+              protocol_code = val(local, "ProtocolType")
+
+              mst_code = val(local, "MstCompatible")
+
+              bpdu_code = val(local, "BPDUTerminal")
+
+              loop_code = val(local, "LoopGuard")
+
+              return {
+
+                  "protocol_type": PROTOCOL_TYPE_MAP.get(
+                      protocol_code,
+                      protocol_code
+                  ),
+
+                  "protocol_type_code": protocol_code,
+
+                  "vlan_id": val(local, "VlanId"),
+
+                  "mst_id": val(local, "MstID"),
+
+                  "spanning_tree_priority": val(local, "SpanningTreePriority"),
+
+                  "mac_address": val(local, "MACAddress"),
+
+                  "hello_time": val(local, "HelloTime"),
+
+                  "max_age": val(local, "MaxAge"),
+
+                  "forward_delay": val(local, "ForwardDelay"),
+
+                  "max_hops": val(local, "MaxHops"),
+
+                  "mst_compatible": enable_disable(mst_code),
+
+                  "mst_compatible_code": mst_code,
+
+                  "bpdu_terminal": enable_disable(bpdu_code),
+
+                  "bpdu_terminal_code": bpdu_code,
+
+                  "loop_guard": enable_disable(loop_code),
+
+                  "loop_guard_code": loop_code
+              }
+
+
+          def build_port_state(data):
+
+              ports = data.get("STPPortState", []) or []
+
+              if isinstance(ports, dict):
+
+                  ports = [ports]
+
+              result = []
+
+              for port in ports:
+
+                  state_code = val(port, "State")
+
+                  result.append({
+
+                      "port": val(port, "Interface"),
+
+                      "role": val(port, "Role"),
+
+                      "state": PORT_STATE_MAP.get(
+                          state_code.upper(),
+                          state_code
+                      ),
+
+                      "state_code": state_code,
+
+                      "cost": val(port, "Cost"),
+
+                      "priority_port_id": val(port, "PriorityPortID"),
+
+                      "type": val(port, "Type")
+                  })
+
+              return result
+
+
+          # ==================================================================
+          # WRITE OUTPUT
+          # ==================================================================
+
+          # ==================================================================
+          # LEAVE CONFIG MODE
+          #   The 100G CLI has no "end" (Unknown command): leave one level at a
+          #   time with "exit" while the prompt is (config...)#, then make sure
+          #   we are at the privileged "#" prompt ("write" is unknown at ">").
+          # ==================================================================
+
+          def read_prompt(shell):
+
+              out = send_command(
+                  shell,
+                  "",
+                  quiet_time=1,
+                  timeout=10
+              )
+
+              lines = [
+                  x.strip()
+                  for x in clean_output(out).splitlines()
+                  if x.strip()
+              ]
+
+              return lines[-1] if lines else ""
+
+
+          def leave_config(shell):
+
+              prompt = read_prompt(shell)
+
+              for _ in range(5):
+
+                  if "(config" not in prompt.lower():
+
+                      break
+
+                  send_command(
+                      shell,
+                      "exit",
+                      quiet_time=1,
+                      timeout=10
+                  )
+
+                  prompt = read_prompt(shell)
+
+              if prompt.endswith(">"):
+
+                  send_command(
+                      shell,
+                      "enable",
+                      quiet_time=1,
+                      timeout=10
+                  )
+
+                  prompt = read_prompt(shell)
+
+              if "(config" in prompt.lower() or prompt.endswith(">"):
+
+                  raise Exception(
+                      "Could not leave configuration mode (prompt: "
+                      + prompt
+                      + ")"
+                  )
+
+              return prompt
+
+
+          def write_output(
+              message,
+              reason=None,
+              stp_state=None
+          ):
+
+              result = {
+
+                  "device_ip": HOST,
+
+                  "message": message
+              }
+
+
+              if reason:
+
+                  result["reason"] = reason
+
+
+              if stp_state is not None:
+
+                  result.update(stp_state)
+
+
+              with open(
+                  OUTPUT_FILE,
+                  "w"
+              ) as file:
+
+                  yaml.safe_dump(
+                      result,
+                      file,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+
+
+              return result
+
+
+          # ==================================================================
+          # MAIN
+          # ==================================================================
+
+          client = None
+
+
+          try:
+
+              # ==============================================================
+              # CONNECT
+              # ==============================================================
+
+              client = paramiko.SSHClient()
+
+              client.set_missing_host_key_policy(
+                  paramiko.AutoAddPolicy()
+              )
+
+              client.connect(
+
+                  hostname=HOST,
+
+                  username=USERNAME,
+
+                  password=PASSWORD,
+
+                  look_for_keys=False,
+
+                  allow_agent=False,
+
+                  timeout=20,
+
+                  banner_timeout=20,
+
+                  auth_timeout=20
+              )
+
+
+              # ==============================================================
+              # OPEN SHELL
+              # ==============================================================
+
+              shell = client.invoke_shell(
+
+                  term="vt100",
+
+                  width=200,
+
+                  height=1000
+              )
+
+              time.sleep(1)
+
+
+              # ==============================================================
+              # CLEAR LOGIN BANNER / OLD DATA
+              # ==============================================================
+
+              clear_buffer(shell)
+
+
+              # ==============================================================
+              # GET CURRENT PROMPT
+              # ==============================================================
+
+              shell.send("\n")
+
+              prompt_output = read_shell(
+                  shell,
+                  quiet_time=1,
+                  timeout=10
+              )
+
+
+              prompt_lines = [
+                  x.strip()
+                  for x in clean_output(prompt_output).splitlines()
+                  if x.strip()
+              ]
+
+
+              current_prompt = ""
+
+              if prompt_lines:
+
+                  current_prompt = prompt_lines[-1]
+
+
+              # ==============================================================
+              # ENABLE MODE
+              # ==============================================================
+
+              if current_prompt.endswith(">"):
+
+                  enable_output = send_command(
+
+                      shell,
+
+                      "enable",
+
+                      quiet_time=1,
+
+                      timeout=10
+                  )
+
+                  if has_cli_error(
+                      enable_output
+                  ):
+
+                      raise Exception(
+                          "Unable to enter enable mode"
+                      )
+
+
+              # ==============================================================
+              # DETERMINE CURRENT MODE
+              # ==============================================================
+
+              shell.send("\n")
+
+              mode_output = read_shell(
+                  shell,
+                  quiet_time=1,
+                  timeout=5
+              )
+
+
+              mode_lines = [
+                  x.strip()
+                  for x in clean_output(mode_output).splitlines()
+                  if x.strip()
+              ]
+
+
+              current_prompt = ""
+
+              if mode_lines:
+
+                  current_prompt = mode_lines[-1]
+
+
+              DEVICE_PROMPT_RE = make_prompt_re(
+                  current_prompt
+              )
+
+
+              # ==============================================================
+              # LEAVE CONFIG MODE IF NEEDED
+              #   Switch(config)#  /  Switch(config-tg0/0/3)#
+              # ==============================================================
+
+              if "(config" in current_prompt.lower():
+
+                  leave_config(shell)
+
+
+              # ==============================================================
+              # DISABLE PAGING (ignored if not supported)
+              # ==============================================================
+
+              send_command(
+
+                  shell,
+
+                  "terminal length 0",
+
+                  quiet_time=1,
+
+                  timeout=10
+              )
+
+
+              # ==============================================================
+              # RUN show stp-state json
+              # ==============================================================
+
+              output = get_stp_state_output(
+                  shell
+              )
+
+
+              client.close()
+
+              client = None
+
+
+              # ==============================================================
+              # PARSE
+              # ==============================================================
+
+              data = extract_json(
+                  output
+              )
+
+              stp_state = {
+
+                  "root_stp_config": build_root_config(data),
+
+                  "local_stp_config": build_local_config(data),
+
+                  "stp_port_state": build_port_state(data)
+              }
+
+
+              # ==============================================================
+              # SUCCESS
+              # ==============================================================
+
+              result = write_output(
+
+                  "SUCCESS",
+
+                  stp_state=stp_state
+              )
+
+
+              print(
+                  yaml.safe_dump(
+                      result,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+              )
+
+
+              sys.exit(0)
+
+
+          except Exception as exc:
+
+              try:
+
+                  if client:
+
+                      client.close()
+
+              except Exception:
+
+                  pass
+
+
+              # ==============================================================
+              # FAILED
+              # ==============================================================
+
+              result = write_output(
+
+                  "FAILED",
+
+                  str(exc)
+              )
+
+
+              print(
+                  yaml.safe_dump(
+                      result,
+                      sort_keys=False,
+                      default_flow_style=False
+                  )
+              )
+
+
+              sys.exit(1)
+
+
+    # ========================================================================
+    # Execute Python script
+    # ========================================================================
+
+    - name: Run STP State GET
+      ansible.builtin.command: >
+        {{ python_bin }} {{ script_path }}
+      delegate_to: localhost
+      register: stp_state_get_result
+      changed_when: false
+      failed_when: false
+
+
+    # ========================================================================
+    # Remove Python script (it contains the device password)
+    # ========================================================================
+
+    - name: Remove STP State GET Python script
+      ansible.builtin.file:
+        path: "{{ script_path }}"
+        state: absent
+      delegate_to: localhost
+
+
+    # ========================================================================
+    # Display result
+    # ========================================================================
+
+    - name: Display STP State
+      ansible.builtin.debug:
+        msg: "{{ stp_state_get_result.stdout }}"
+
+
+    # ========================================================================
+    # Fail the host if the script failed
+    # ========================================================================
+
+    - name: Fail if STP State GET failed
+      ansible.builtin.fail:
+        msg: "{{ stp_state_get_result.stdout | default('') }} {{ stp_state_get_result.stderr | default('') }}"
+      when: stp_state_get_result.rc != 0

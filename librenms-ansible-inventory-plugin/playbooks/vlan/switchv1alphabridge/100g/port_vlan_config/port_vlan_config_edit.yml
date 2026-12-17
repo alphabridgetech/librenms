@@ -1,0 +1,346 @@
+# ==========================================
+# port_vlan_config_edit.yml
+# Created on Nov 25, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Edit Port VLAN Configuration
+# =============================================================================
+#
+# Description:
+# Updates the PVID, mode, allowed VLAN range, and untagged VLAN range for a
+# switch port using the Port VLAN Config GUI fields.
+#
+# Input:
+#   port          - port name, such as tg0/0/2
+#   vlan_id       - PVID (VLAN ID), from 1 to 4094
+#   mode          - Access or Trunk
+#   allowed_range - VLAN IDs/ranges, such as 1-4094 or 10,20-25
+#   untagged_range - VLAN IDs/ranges, such as 45
+#
+# Example:
+# ansible-playbook -i inventory/192.168.200.241.yml \
+#   playbooks/vlan/switchv1alphabridge/100g/port_vlan_config/port_vlan_config_edit.yml \
+#   -e "port=tg0/0/2 vlan_id=45 mode=Access allowed_range=1 untagged_range=45"
+#
+# Output:
+#   output/<switch_ip>_port_vlan_config_edit.yml
+# =============================================================================
+
+- name: Edit port VLAN configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate port VLAN edit input
+      ansible.builtin.assert:
+        that:
+          - port is defined and port | string | trim | length > 0
+          - vlan_id is defined and vlan_id | string | trim | length > 0
+          - mode is defined and mode | string | trim | length > 0
+          - allowed_range is defined and allowed_range | string | trim | length > 0
+          - untagged_range is defined and untagged_range | string | trim | length > 0
+        fail_msg: >-
+          Provide port, vlan_id, mode, allowed_range, and untagged_range.
+          Example: -e "port=tg0/0/2 vlan_id=45 mode=Access
+          allowed_range=1-4094 untagged_range=45".
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for port VLAN configuration edit
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/port_vlan_config_edit_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          PORT_NAME = {{ port | string | trim | to_json }}
+          VLAN_ID = {{ vlan_id | string | trim | to_json }}
+          MODE = {{ mode | string | trim | to_json }}
+          ALLOWED_RANGE = {{ allowed_range | string | trim | to_json }}
+          UNTAGGED_RANGE = {{ untagged_range | string | trim | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'[>#]\s*\Z')
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output until the switch prompt returns.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=30):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run one CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = ANSI_RE.sub(
+                  "", read_until_prompt(shell, stage, timeout)
+              ).replace("\r", "")
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Validate VLAN list/range syntax accepted by the GUI.
+          # --------------------------------------------------------------
+          def normalize_vlan_range(value, field_name):
+              text = str(value).strip()
+              if not text or "\n" in text or "\r" in text:
+                  raise ValueError(f"{field_name} must be a non-blank value")
+
+              normalized = []
+              for item in text.split(","):
+                  item = item.strip()
+                  match = re.fullmatch(r"(\d+)(?:\s*-\s*(\d+))?", item)
+                  if not match:
+                      raise ValueError(
+                          f"Invalid {field_name} item {item!r}; use VLAN IDs "
+                          "and ranges such as 10,20-25"
+                      )
+
+                  start = int(match.group(1))
+                  end = int(match.group(2) or start)
+                  if not 1 <= start <= 4094 or not 1 <= end <= 4094:
+                      raise ValueError(f"{field_name} VLAN IDs must be 1 to 4094")
+                  if end < start:
+                      raise ValueError(f"{field_name} ranges must be ascending")
+                  normalized.append(
+                      str(start) if start == end else f"{start}-{end}"
+                  )
+
+              return ",".join(normalized)
+
+
+          # --------------------------------------------------------------
+          # Validate all GUI fields and apply them to the selected port.
+          # --------------------------------------------------------------
+          shell = None
+          ssh = None
+          stage = "input validation"
+
+          try:
+              if not re.fullmatch(r"[A-Za-z0-9_.:/-]+", PORT_NAME):
+                  raise ValueError("port must be a single valid port name")
+              if not re.fullmatch(r"\d+", VLAN_ID):
+                  raise ValueError("vlan_id must be an integer from 1 to 4094")
+
+              pvid = int(VLAN_ID)
+              if not 1 <= pvid <= 4094:
+                  raise ValueError("vlan_id must be from 1 to 4094")
+
+              mode_normalized = MODE.strip().lower()
+              if mode_normalized not in ("access", "trunk"):
+                  raise ValueError("mode must be Access or Trunk")
+
+              allowed = normalize_vlan_range(ALLOWED_RANGE, "allowed_range")
+              untagged = normalize_vlan_range(UNTAGGED_RANGE, "untagged_range")
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              stage = f"select interface {PORT_NAME}"
+              run_command(shell, f"interface {PORT_NAME}", stage, timeout=10)
+
+              commands = [
+                  (f"switchport pvid {pvid}", "set PVID"),
+                  (f"switchport mode {mode_normalized}", "set port mode"),
+                  (f"switchport trunk vlan-allowed {allowed}", "set allowed range"),
+                  (f"switchport trunk vlan-untagged {untagged}", "set untagged range")
+              ]
+
+              for command, command_stage in commands:
+                  stage = command_stage
+                  run_command(shell, command, stage, timeout=15)
+
+              stage = "exit interface configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "exit global configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "save configuration"
+              # Make sure "write" runs at the privileged "#" prompt: leave any
+              # config mode still open, and re-enable if an extra "exit" left ">".
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+              run_command(shell, "write", stage, timeout=30)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "port": PORT_NAME,
+                  "PVID": str(pvid),
+                  "Mode": mode_normalized.title(),
+                  "Allowed Range": allowed,
+                  "Untagged Range": untagged,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "port": PORT_NAME,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute port VLAN configuration edit script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/port_vlan_config_edit_exec_{{ ansible_host }}.py"
+      register: port_vlan_config_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert port VLAN configuration result to JSON
+      ansible.builtin.set_fact:
+        port_vlan_config_result: "{{ port_vlan_config_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display port VLAN configuration result
+      ansible.builtin.debug:
+        var: port_vlan_config_result
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save port VLAN configuration result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_port_vlan_config_edit.yml"
+        content: |
+          {{ port_vlan_config_result | to_nice_yaml }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if port VLAN configuration edit failed
+      ansible.builtin.fail:
+        msg: "{{ port_vlan_config_result.error }}"
+      when: port_vlan_config_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          Port VLAN configuration updated on {{ ansible_host }}. Result saved to
+          output/{{ ansible_host }}_port_vlan_config_edit.yml
+      when: port_vlan_config_result.status == "success"

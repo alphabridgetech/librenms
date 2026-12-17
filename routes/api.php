@@ -292,12 +292,21 @@ Route::prefix('v0')->group(function (): void {
     Route::delete('locations/{location}', [App\Http\Controllers\Api\V0\LegacyApiController::class, 'del_location'])->name('del_location')->middleware('can:delete,App\Models\Location');
     Route::post('locations/{location}/maintenance', [App\Http\Controllers\Api\V0\LegacyApiController::class, 'maintenance_location'])->name('maintenance_location')->middleware('can:update,App\Models\Location');
 
-    // Telequill: device configuration API (KunalApiController), Template Push and the chatbot.
-    // Admin only, as before the upstream merge.
+    // Telequill: licence usage, Template Push and the chatbot (admin only)
     Route::middleware(['can:admin'])->group(function (): void {
+        // licence user / switch usage and limits (App\Services\LicenceLimits)
+        Route::get('licence', fn () => response()->json(['status' => 'ok'] + \App\Services\LicenceLimits::usage()))->name('licence.usage');
         Route::get('templates', [App\Api\Controllers\TemplatePushApiController::class, 'index'])->name('templates.list');
         Route::post('templates/push', [App\Api\Controllers\TemplatePushApiController::class, 'push'])->name('templates.push');
         Route::get('templates/{name}', [App\Api\Controllers\TemplatePushApiController::class, 'show'])->name('templates.show');
+        Route::post('chatbot/message', [App\Http\Controllers\ChatBotController::class, 'message']);
+    });
+
+    // Telequill device configuration (KunalApiController).
+    // Admins: every device. Other users: only devices granted to them.
+    // Routes without a {hostname} stay admin-only. See TelequillDeviceAccess.
+    Route::middleware([\App\Http\Middleware\TelequillDeviceAccess::class, \App\Http\Middleware\TelequillSshCheck::class])->group(function () {
+        //kunal api add for configuration changes
         Route::post('testapi', [App\Api\Controllers\KunalApiController::class, 'testFunction'])->name('testFunction');
         Route::get('systeminfo/{hostname}', [App\Api\Controllers\KunalApiController::class, 'systeminfo'])->name('systeminfo');
         Route::get('gethostname/{hostname}', [App\Api\Controllers\KunalApiController::class, 'gethostname'])->name('gethostname');
@@ -314,10 +323,54 @@ Route::prefix('v0')->group(function (): void {
         Route::post('changelldp/{hostname}', [App\Api\Controllers\KunalApiController::class, 'changelldp']);
         Route::get('getlldpinterface/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getlldpinterface'])->name('getlldpinterface');
         Route::post('lldp/interface/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldpinterface'])->name('lldp.interface.set');
+        Route::get('lldp/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getlldp100g'])->name('lldp.100g.show');
+        Route::post('lldp/100g/base/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldp100gbase'])->name('lldp.100g.base.set');
+        Route::post('lldp/100g/ports/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setlldp100gport'])->name('lldp.100g.ports.set');
+        Route::get('l2/stp100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getstp100g'])->name('l2.stp100g.show');
+        Route::post('l2/stp100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setstp100g'])->name('l2.stp100g.set');
+        Route::get('dhcpsnooping/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcpsnoop100g'])->name('dhcpsnooping.100g.show');
+        Route::post('dhcpsnooping/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcpsnoop100g'])->name('dhcpsnooping.100g.set');
+        Route::get('vlan/100g/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getvlan100g'])->name('vlan.100g.show');
+        Route::post('vlan/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setvlan100g'])->name('vlan.100g.set');
+        Route::get('vlan/100g/ports/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportvlan100g'])->name('vlan.100g.ports.show');
+        Route::post('vlan/100g/ports/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportvlan100g'])->name('vlan.100g.ports.set');
+        Route::get('igmp/100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getigmp100g'])->name('igmp.100g.show');
+        Route::post('igmp/100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setigmp100g'])->name('igmp.100g.set');
         Route::get('portconfig/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportconfiguration'])->name('portconfig.show');
         Route::post('portconfig/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportconfiguration'])->name('portconfig.set');
         Route::get('ratelimit/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getratelimit'])->name('ratelimit.show');
         Route::post('ratelimit/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setratelimit'])->name('ratelimit.set');
+        Route::get('portmirror/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportmirror'])->name('portmirror.show');
+        Route::post('portmirror/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportmirror'])->name('portmirror.set');
+        Route::get('keepalive/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getkeepalive'])->name('keepalive.show');
+        Route::post('keepalive/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setkeepalive'])->name('keepalive.set');
+        Route::get('dhcp/client/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcpclient'])->name('dhcp.client.show');
+        Route::post('dhcp/client/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcpclient'])->name('dhcp.client.set');
+        Route::get('dhcp/server/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcpserver'])->name('dhcp.server.show');
+        Route::post('dhcp/server/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcpserver'])->name('dhcp.server.set');
+        Route::post('dhcp/server/pool/{hostname}', [App\Api\Controllers\KunalApiController::class, 'savedhcppool'])->name('dhcp.server.pool');
+        Route::post('dhcp/server/pool/delete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'deletedhcppool'])->name('dhcp.server.pool.delete');
+        Route::get('ipv6dhcp/client/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getipv6dhcpclient'])->name('ipv6dhcp.client.show');
+        Route::post('ipv6dhcp/client/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setipv6dhcpclient'])->name('ipv6dhcp.client.set');
+        Route::get('ipv6dhcp/server/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getipv6dhcpserver'])->name('ipv6dhcp.server.show');
+        Route::post('ipv6dhcp/server/pool/{hostname}', [App\Api\Controllers\KunalApiController::class, 'saveipv6dhcppool'])->name('ipv6dhcp.server.pool');
+        Route::post('ipv6dhcp/server/pool/delete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'deleteipv6dhcppool'])->name('ipv6dhcp.server.pool.delete');
+        Route::get('stormcontrol/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getstormcontrol'])->name('stormcontrol.show');
+        Route::post('stormcontrol/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setstormcontrol'])->name('stormcontrol.set');
+        Route::get('portfilter/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportfilter'])->name('portfilter.show');
+        Route::post('portfilter/global/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportfilterglobal'])->name('portfilter.global');
+        Route::post('portfilter/interface/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportfilterinterface'])->name('portfilter.interface');
+        Route::post('cableinfo/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getcableinfo'])->name('cableinfo.show');
+        Route::get('loopbackdetection/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getloopbackdetection'])->name('loopbackdetection.show');
+        Route::post('loopbackdetection/global/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setloopbackdetectionglobal'])->name('loopbackdetection.global');
+        Route::post('loopbackdetection/interface/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setloopbackdetectioninterface'])->name('loopbackdetection.interface');
+        Route::get('portprotect/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportprotect'])->name('portprotect.show');
+        Route::post('portprotect/group/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportprotectgroup'])->name('portprotect.group.set');
+        Route::post('portprotect/interface/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportprotectinterface'])->name('portprotect.interface.set');
+        Route::get('portsecurity/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportsecurity'])->name('portsecurity.show');
+        Route::post('portsecurity/mode/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportsecuritymode'])->name('portsecurity.mode.set');
+        Route::post('portsecurity/staticmac/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportsecuritystaticmac'])->name('portsecurity.staticmac.set');
+        Route::post('portsecurity/ipmac/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportsecurityipmac'])->name('portsecurity.ipmac.set');
         Route::get('gvrp/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getgvrp'])->name('gvrp.show');
         Route::post('gvrp/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setgvrp'])->name('gvrp.set');
         Route::get('gvrp/global/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getgvrpglobal'])->name('gvrp.global.show');
@@ -362,6 +415,26 @@ Route::prefix('v0')->group(function (): void {
         Route::post('stp/port/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setstpport'])->name('stp.port.set');
         Route::get('stp/portguard/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getstpportguard'])->name('stp.portguard.show');
         Route::post('stp/portguard/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setstpportguard'])->name('stp.portguard.set');
+        Route::get('devicecapabilities/{hostname}', [App\Api\Controllers\KunalApiController::class, 'devicecapabilities'])->name('devicecapabilities');
+        Route::get('l3/ipv6route/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getipv6route'])->name('l3.ipv6route.show');
+        Route::post('l3/ipv6route/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setipv6route'])->name('l3.ipv6route.set');
+        Route::get('l3/staticroute/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getstaticroute'])->name('l3.staticroute.show');
+        Route::post('l3/staticroute/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setstaticroute'])->name('l3.staticroute.set');
+        Route::post('l3/staticroute/edit/{hostname}', [App\Api\Controllers\KunalApiController::class, 'editstaticroute'])->name('l3.staticroute.edit');
+        Route::get('l3/vlanip/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getvlaninterfaceip'])->name('l3.vlanip.show');
+        Route::post('l3/vlanip/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setvlaninterfaceip'])->name('l3.vlanip.set');
+        Route::get('l3/vlanipv6/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getvlaninterfaceipv6'])->name('l3.vlanipv6.show');
+        Route::post('l3/vlanipv6/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setvlaninterfaceipv6'])->name('l3.vlanipv6.set');
+        Route::get('l3/igmpproxy/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getigmpproxy'])->name('l3.igmpproxy.show');
+        Route::post('l3/igmpproxy/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setigmpproxy'])->name('l3.igmpproxy.set');
+        Route::get('l3/dhcp100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getdhcp100g'])->name('l3.dhcp100g.show');
+        Route::post('l3/dhcp100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setdhcp100g'])->name('l3.dhcp100g.set');
+        Route::get('l3/ospf100g/show/{section}/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getospf100g'])->name('l3.ospf100g.show');
+        Route::post('l3/ospf100g/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setospf100g'])->name('l3.ospf100g.set');
+        Route::post('l3/ipv6route/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeleteipv6route'])->name('l3.ipv6route.batchdelete');
+        Route::post('l3/staticroute/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletestaticroute'])->name('l3.staticroute.batchdelete');
+        Route::post('l3/vlanip/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletevlaninterfaceip'])->name('l3.vlanip.batchdelete');
+        Route::post('l3/vlanipv6/batchdelete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'batchdeletevlaninterfaceipv6'])->name('l3.vlanipv6.batchdelete');
         Route::get('mld/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getmldsnooping'])->name('mld.show');
         Route::post('mld/set/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setmldsnooping'])->name('mld.set');
         Route::get('erps/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'geterps'])->name('erps.show');
@@ -390,19 +463,24 @@ Route::prefix('v0')->group(function (): void {
         Route::post('portchannel/add/{hostname}', [App\Api\Controllers\KunalApiController::class, 'addportaggregate'])->name('portchannel.add');
         Route::post('portchannel/edit/{hostname}', [App\Api\Controllers\KunalApiController::class, 'editportaggregate'])->name('portchannel.edit');
         Route::post('portchannel/delete/{hostname}', [App\Api\Controllers\KunalApiController::class, 'deleteportaggregate'])->name('portchannel.delete');
+        Route::get('portchannel/loadbalance/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'getportchannelloadbalance'])->name('portchannel.loadbalance.show');
         Route::post('portchannel/loadbalance/{hostname}', [App\Api\Controllers\KunalApiController::class, 'setportchannelloadbalance'])->name('portchannel.loadbalance');
         Route::post('tftpupload/{hostname}', [App\Api\Controllers\KunalApiController::class, 'tftpupload'])->name('tftpupload');
-        Route::post('tftpexport/{hostname}', [App\Api\Controllers\KunalApiController::class, 'tftpexport'])->name('tftpexport');
+        Route::post('tftpexport/{hostname}', [App\Api\Controllers\KunalApiController::class, 'tftpexport'])->name('tftpexport'); 
         Route::post('tftp/schedule', [App\Api\Controllers\KunalApiController::class, 'saveTftpSchedule'])->name('tftp.schedule');
-        Route::post('vlan/configure/{hostname}', [App\Api\Controllers\KunalApiController::class, 'vlanconfigure'])->name('configure.vlan');
-        Route::post('vlan/configure-trunk/{hostname}', [App\Api\Controllers\KunalApiController::class, 'vlanconfiguretrunk'])->name('vlan.configure.trunk');
-        Route::post('network/interface/config/{hostname}', [App\Api\Controllers\KunalApiController::class, 'network_interface_config'])->name('network.interface.config');
+        //for vlan configure
+        Route::post('vlan/configure/{hostname}', [App\Api\Controllers\KunalApiController::class, 'vlanconfigure'])->name('configure.vlan');       
+        Route::post('vlan/configure-trunk/{hostname}', [App\Api\Controllers\KunalApiController::class, 'vlanconfiguretrunk'])->name('vlan.configure.trunk');       
+        Route::post('network/interface/config/{hostname}', [App\Api\Controllers\KunalApiController::class, 'network_interface_config'])->name('network.interface.config');  
         Route::get('ntp/{hostname}', [App\Api\Controllers\KunalApiController::class, 'ntp'])->name('ntp');
         Route::post('interface/reset/{hostname}', [App\Api\Controllers\KunalApiController::class, 'interfacereset'])->name('interfacereset');
         Route::post('cngportstatus/{hostname}', [App\Api\Controllers\KunalApiController::class, 'cngportstatus'])->name('cngportstatus');
-        Route::post('network/cmd/config/{hostname}', [App\Api\Controllers\KunalApiController::class, 'network_cmd_config'])->name('network.cmd.config');
+
+        //config save
+        Route::post('network/cmd/config/{hostname}', [App\Api\Controllers\KunalApiController::class, 'network_cmd_config'])->name('network.cmd.config'); 
+
+        //particular interface show cmd
         Route::post('network/interface/show/{hostname}', [App\Api\Controllers\KunalApiController::class, 'network_interface_show'])->name('network.interface.show');
-        Route::post('chatbot/message', [App\Http\Controllers\ChatBotController::class, 'message']);
     });
 
     // Route not found

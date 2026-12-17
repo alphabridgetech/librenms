@@ -1,0 +1,429 @@
+# ==========================================
+# igmp_snooping_vlan_list_edit.yml
+# Created on Nov 25, 2026 by Vikash Kumar (vikash.kumar@alphabrige.tech).
+#
+# Copyright (c), ALPHA BRIDGE, Inc.
+# 357D, Udyog Vihar Industrial Area Phase VI, Sector 37, Gurugram, Haryana.
+#
+# All rights reserved.
+#
+# This software is the confidential and proprietary information of
+# ALPHA BRIDGE, Inc. ("Confidential Information"). You shall not
+# disclose such Confidential Information and shall use it only in
+# accordance with the terms of the license agreement you entered into
+# with ALPHA BRIDGE.
+#
+# =============================================================================
+# Playbook Name : Edit IGMP Snooping VLAN List Configuration
+# =============================================================================
+#
+# Description:
+# Edits the IGMP snooping status, immediate-leave setting, and multicast
+# router ports for an existing VLAN. VLAN ID identifies the row and is not
+# changed by this playbook.
+#
+# Input:
+#   vlan_id               - existing VLAN ID; identifies the row to edit
+#   status_snooping_vlan  - Enable or Disable
+#   immediate_leave      - Enable or Disable (required when snooping is enabled)
+#   member_ports         - desired comma-separated router ports when enabled;
+#                          use an empty value to remove all configured ports
+#
+# Example:
+# ansible-playbook -i inventory/192.168.200.241.yml \
+#   playbooks/igmp/switchv1alphabridge/100g/igmp_snooping_vlan_list/igmp_snooping_vlan_list_edit.yml \
+#   -e "vlan_id=1 status_snooping_vlan=Enable immediate_leave=Disable member_ports=tg0/0/1"
+#
+# Output:
+#   output/<switch_ip>_igmp_snooping_vlan_list_edit.yml
+# =============================================================================
+
+- name: Edit IGMP snooping VLAN list configuration
+  hosts: alphabridge_devices
+  gather_facts: false
+
+  vars:
+    # Resolve paths from this checkout, including the Jenkins workspace.
+    project_root: "{{ playbook_dir }}/../../../../.."
+    output_dir: "{{ project_root }}/output"
+    tmp_dir: "{{ project_root }}/tmp"
+
+  pre_tasks:
+    # ==========================================
+    # VALIDATE REQUIRED GUI INPUT FIELDS
+    # ==========================================
+
+    - name: Validate IGMP snooping VLAN edit input
+      ansible.builtin.assert:
+        that:
+          - vlan_id is defined and vlan_id | string | trim | length > 0
+          - status_snooping_vlan is defined and status_snooping_vlan | string | trim | length > 0
+          - >-
+            (status_snooping_vlan | default('') | lower == 'disable') or
+            (immediate_leave is defined and immediate_leave | string | trim | length > 0)
+          - >-
+            (status_snooping_vlan | default('') | lower == 'disable') or
+            (member_ports is defined)
+        fail_msg: >-
+          Provide vlan_id and status_snooping_vlan. When status is Enable,
+          also provide immediate_leave and member_ports (use an empty string
+          to remove all configured router ports). VLAN ID is read-only.
+
+    - name: Ensure script and output directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0755'
+      loop:
+        - "{{ tmp_dir }}"
+        - "{{ output_dir }}"
+
+  tasks:
+    # ==========================================
+    # CREATE PYTHON SSH SCRIPT
+    # ==========================================
+
+    - name: Create Python SSH script for IGMP snooping VLAN list edit
+      ansible.builtin.copy:
+        dest: "{{ tmp_dir }}/igmp_snooping_vlan_list_edit_exec_{{ ansible_host }}.py"
+        mode: '0755'
+        content: |
+          #!/usr/bin/env python3
+
+          import json
+          import paramiko
+          import re
+          import time
+
+          HOST = {{ ansible_host | to_json }}
+          PORT = int({{ ansible_port | default(22) | to_json }})
+          USER = {{ ansible_user | to_json }}
+          PASSWORD = {{ ansible_password | to_json }}
+          VLAN_ID = {{ vlan_id | string | trim | to_json }}
+          STATUS_SNOOPING_VLAN = {{ status_snooping_vlan | string | trim | to_json }}
+          IMMEDIATE_LEAVE = {{ immediate_leave | default('') | string | trim | to_json }}
+          MEMBER_PORTS_INPUT = {{ member_ports | default('') | to_json }}
+
+          ANSI_RE = re.compile(r'\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+          PROMPT_RE = re.compile(r'[>#]\s*\Z')
+          MORE_RE = re.compile(r'--more--', re.IGNORECASE)
+          CLI_ERROR_RE = re.compile(
+              r'(?im)^\s*%\s*(?:invalid|error|incomplete|ambiguous|'
+              r'unknown|unrecognized)\b|'
+              r'\b(?:invalid input|unknown command|incomplete command|'
+              r'command rejected|fail with ret\s*-?\d+)\b'
+          )
+          SYSLOG_RE = re.compile(
+              r'(?im)^\s*(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+              r'\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\.\d+'
+              r'\s+<\d+>\s+[^\r\n]*$'
+          )
+
+
+          # --------------------------------------------------------------
+          # Read CLI output, continuing through any pagination prompts.
+          # --------------------------------------------------------------
+          def read_until_prompt(shell, stage, timeout=90):
+              output = ""
+              deadline = time.monotonic() + timeout
+
+              while time.monotonic() < deadline:
+                  if shell.recv_ready():
+                      output += shell.recv(65535).decode(errors="ignore")
+                      clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+                      if MORE_RE.search(clean):
+                          shell.send(" ")
+                          output = MORE_RE.sub("", clean)
+                          clean = output
+                      if PROMPT_RE.search(clean.rstrip()):
+                          return clean
+                  else:
+                      time.sleep(0.1)
+
+              raise TimeoutError(
+                  f"Timed out waiting for switch prompt during {stage}"
+              )
+
+
+          # --------------------------------------------------------------
+          # Run one CLI command and reject recognizable switch errors.
+          # --------------------------------------------------------------
+          def run_command(shell, command, stage, timeout=30):
+              shell.send(command + "\n")
+              output = ANSI_RE.sub(
+                  "", read_until_prompt(shell, stage, timeout)
+              ).replace("\r", "")
+              if CLI_ERROR_RE.search(output):
+                  raise RuntimeError(
+                      f"Switch rejected {command!r}: {output.strip()}"
+                  )
+              return output
+
+
+          # --------------------------------------------------------------
+          # Parse the current router ports for the selected VLAN.
+          # --------------------------------------------------------------
+          def get_current_member_ports(output, vlan_id):
+              clean = ANSI_RE.sub("", output).replace("\r", "").replace("\x08", "")
+              clean = MORE_RE.sub("", clean)
+              clean = SYSLOG_RE.sub("", clean)
+
+              array_start = re.search(r'(?m)^[ \t]*\[', clean)
+              start = array_start.start() if array_start else -1
+              end = clean.rfind("]")
+              if start < 0 or end < start:
+                  raise ValueError("IGMP VLAN JSON array not found")
+
+              try:
+                  entries = json.loads(clean[start:end + 1])
+              except json.JSONDecodeError:
+                  # Recover complete VLAN records if syslog interrupts the
+                  # JSON array separators.
+                  decoder = json.JSONDecoder()
+                  entries = []
+                  position = start + 1
+                  while position < len(clean):
+                      object_start = clean.find("{", position)
+                      if object_start < 0 or object_start > end:
+                          break
+                      try:
+                          entry, object_end = decoder.raw_decode(
+                              clean, object_start
+                          )
+                      except json.JSONDecodeError:
+                          position = object_start + 1
+                          continue
+                      if isinstance(entry, dict) and "VlanId" in entry:
+                          entries.append(entry)
+                          position = object_end
+                      else:
+                          position = object_start + 1
+
+              if not isinstance(entries, list):
+                  raise ValueError("IGMP VLAN command did not return a JSON array")
+
+              for entry in entries:
+                  if str(entry.get("VlanId", "")).strip() == vlan_id:
+                      raw_ports = str(entry.get("MulticastRouterPort", "")).strip()
+                      ports = [
+                          port for port in re.split(r"[,\s]+", raw_ports)
+                          if port
+                      ]
+                      return list(dict.fromkeys(ports))
+
+              raise ValueError(f"VLAN {vlan_id} was not found in IGMP VLAN list")
+
+
+          # --------------------------------------------------------------
+          # Validate target settings and calculate router port changes.
+          # --------------------------------------------------------------
+          def build_changes(current_ports):
+              if not re.fullmatch(r"\d+", str(VLAN_ID)):
+                  raise ValueError("vlan_id must be an integer from 1 to 4094")
+              vlan = int(VLAN_ID)
+              if not 1 <= vlan <= 4094:
+                  raise ValueError("vlan_id must be from 1 to 4094")
+
+              snooping = STATUS_SNOOPING_VLAN.strip().lower()
+              if snooping not in ("enable", "disable"):
+                  raise ValueError(
+                      "status_snooping_vlan must be Enable or Disable"
+                  )
+
+              commands = [
+                  f"ip igmp-snooping vlan {vlan}"
+                  if snooping == "enable"
+                  else f"no ip igmp-snooping vlan {vlan}"
+              ]
+              if snooping == "disable":
+                  return commands
+
+              immediate = IMMEDIATE_LEAVE.strip().lower()
+              if immediate not in ("enable", "disable"):
+                  raise ValueError("immediate_leave must be Enable or Disable")
+              commands.append(
+                  f"ip igmp-snooping vlan {vlan} immediate-leave"
+                  if immediate == "enable"
+                  else f"no ip igmp-snooping vlan {vlan} immediate-leave"
+              )
+
+              if isinstance(MEMBER_PORTS_INPUT, list):
+                  raw_ports = MEMBER_PORTS_INPUT
+              else:
+                  raw_ports = str(MEMBER_PORTS_INPUT).split(",")
+
+              desired_ports = []
+              for raw_port in raw_ports:
+                  port = str(raw_port).strip()
+                  if not port:
+                      continue
+                  if not re.fullmatch(r"[A-Za-z0-9_.:/-]+", port):
+                      raise ValueError(
+                          f"Invalid multicast router port name: {port!r}"
+                      )
+                  if port not in desired_ports:
+                      desired_ports.append(port)
+
+              for port in current_ports:
+                  if port not in desired_ports:
+                      commands.append(
+                          f"no ip igmp-snooping vlan {vlan} "
+                          f"mrouter interface {port}"
+                      )
+              for port in desired_ports:
+                  if port not in current_ports:
+                      commands.append(
+                          f"ip igmp-snooping vlan {vlan} "
+                          f"mrouter interface {port}"
+                      )
+
+              return commands
+
+
+          ssh = None
+          shell = None
+          stage = "input validation"
+
+          try:
+              if not re.fullmatch(r"\d+", str(VLAN_ID)):
+                  raise ValueError("vlan_id must be an integer from 1 to 4094")
+              vlan_number = int(VLAN_ID)
+              if not 1 <= vlan_number <= 4094:
+                  raise ValueError("vlan_id must be from 1 to 4094")
+
+              ssh = paramiko.SSHClient()
+              ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+              ssh.connect(
+                  HOST,
+                  port=PORT,
+                  username=USER,
+                  password=PASSWORD,
+                  look_for_keys=False,
+                  allow_agent=False,
+                  timeout=20,
+                  auth_timeout=20,
+                  banner_timeout=20
+              )
+
+              shell = ssh.invoke_shell()
+              initial = read_until_prompt(shell, "initial SSH prompt", timeout=10)
+
+              # Only send "enable" from the ">" prompt: at "#" (or with an
+              # enable password) it asks for a password and hangs.
+              stage = "enable mode"
+              if initial.rstrip().endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+
+              stage = "read current IGMP VLAN list"
+              current_output = run_command(
+                  shell, "show igmp-vlan-json", stage, timeout=90
+              )
+              current_ports = get_current_member_ports(
+                  current_output, str(vlan_number)
+              )
+
+              commands = build_changes(current_ports)
+
+              stage = "configuration mode"
+              run_command(shell, "config", stage, timeout=10)
+
+              for command in commands:
+                  stage = f"apply {command}"
+                  run_command(shell, command, stage, timeout=15)
+
+              stage = "exit configuration mode"
+              run_command(shell, "exit", stage, timeout=10)
+
+              stage = "save configuration"
+              # Make sure "write" runs at the privileged "#" prompt: leave any
+              # config mode still open, and re-enable if an extra "exit" left ">".
+              prompt = run_command(shell, "", stage, timeout=10).rstrip().splitlines()[-1]
+              for _ in range(4):
+                  if "(config" not in prompt:
+                      break
+                  prompt = run_command(shell, "exit", stage, timeout=10).rstrip().splitlines()[-1]
+              if prompt.endswith(">"):
+                  run_command(shell, "enable", stage, timeout=10)
+              run_command(shell, "write", stage, timeout=30)
+
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "success"
+              }, indent=4))
+
+          except Exception as exc:
+              print(json.dumps({
+                  "ip": HOST,
+                  "status": "failed",
+                  "stage": stage,
+                  "error": str(exc)
+              }, indent=4))
+
+          finally:
+              if shell is not None:
+                  shell.close()
+              if ssh is not None:
+                  ssh.close()
+      no_log: true
+
+    # ==========================================
+    # EXECUTE PYTHON SCRIPT
+    # ==========================================
+
+    - name: Execute IGMP snooping VLAN list edit script
+      ansible.builtin.command:
+        argv:
+          - "{{ project_root }}/bin/python3"
+          - "{{ tmp_dir }}/igmp_snooping_vlan_list_edit_exec_{{ ansible_host }}.py"
+      register: igmp_snooping_vlan_list_raw
+      changed_when: false
+      failed_when: false
+
+    # ==========================================
+    # CONVERT JSON RESULT
+    # ==========================================
+
+    - name: Convert IGMP snooping VLAN list edit result to JSON
+      ansible.builtin.set_fact:
+        igmp_snooping_vlan_list_result: "{{ igmp_snooping_vlan_list_raw.stdout | from_json }}"
+
+    # ==========================================
+    # DISPLAY RESULT
+    # ==========================================
+
+    - name: Display IGMP snooping VLAN list edit result
+      ansible.builtin.debug:
+        var: igmp_snooping_vlan_list_result
+
+    # ==========================================
+    # SAVE RESULT
+    # ==========================================
+
+    - name: Save IGMP snooping VLAN list edit result
+      ansible.builtin.copy:
+        dest: "{{ output_dir }}/{{ ansible_host }}_igmp_snooping_vlan_list_edit.yml"
+        content: |
+          {{ {'ip': igmp_snooping_vlan_list_result.ip, 'status': igmp_snooping_vlan_list_result.status} | to_nice_yaml(sort_keys=False) }}
+
+    # ==========================================
+    # FAIL IF COMMAND FAILED
+    # ==========================================
+
+    - name: Fail if IGMP snooping VLAN list edit failed
+      ansible.builtin.fail:
+        msg: >-
+          IGMP VLAN list EDIT failed during
+          {{ igmp_snooping_vlan_list_result.stage | default('execution') }}:
+          {{ igmp_snooping_vlan_list_result.error | default('Unknown error') }}
+      when: igmp_snooping_vlan_list_result.status == "failed"
+
+    # ==========================================
+    # FINAL MESSAGE
+    # ==========================================
+
+    - name: Display result file
+      ansible.builtin.debug:
+        msg: >
+          IGMP snooping VLAN list configuration updated on {{ ansible_host }}.
+          Result saved to output/{{ ansible_host }}_igmp_snooping_vlan_list_edit.yml
+      when: igmp_snooping_vlan_list_result.status == "success"

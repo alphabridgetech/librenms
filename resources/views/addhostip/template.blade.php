@@ -168,7 +168,7 @@ switchport pvid @{{value}}
                                 <select name="device_id" id="device_select" class="form-control" style="width: 100%;" required>
                                     <option value="">{{ __('-- Select Device --') }}</option>
                                     @foreach($devices as $device)
-                                        <option value="{{ $device->device_id }}" data-ip="{{ $device->overwrite_ip ?: $device->hostname }}" data-hardware="{{ $device->hardware }}">
+                                        <option value="{{ $device->device_id }}" data-ip="{{ $device->overwrite_ip ?: $device->hostname }}" data-hardware="{{ $device->hardware }}" data-status="{{ $device->disabled ? 'disabled' : ($device->status ? 'up' : 'down') }}">
                                             {{ $device->sysName ?: $device->hostname }} ({{ $device->overwrite_ip ?: $device->hostname }})
                                         </option>
                                     @endforeach
@@ -337,9 +337,28 @@ switchport pvid @{{value}}
             // Run on load
             applyDevelopmentMode();
 
+            // Show an up/down status dot (green = up, red = down, grey = disabled)
+            // on every device option, in the dropdown list and once selected.
+            function renderDeviceOption(data) {
+                if (!data.id || !data.element) {
+                    return data.text;
+                }
+                var status = $.trim($(data.element).data('status') || '');
+                var color = status === 'up' ? '#1f9d55' : (status === 'down' ? '#d64545' : '#8a91a3');
+                var title = status === 'up' ? '{{ __('Up') }}' : (status === 'down' ? '{{ __('Down') }}' : '{{ __('Disabled') }}');
+                var $dot = $('<span></span>').attr('title', title).css({
+                    display: 'inline-block', width: '9px', height: '9px', borderRadius: '50%',
+                    background: color, marginRight: '7px', verticalAlign: 'middle', flex: '0 0 auto'
+                });
+                return $('<span></span>').css({display: 'inline-flex', alignItems: 'center'})
+                    .append($dot).append($('<span></span>').text(data.text));
+            }
+
             $('#device_select').select2({
                 placeholder: '-- Select Device --',
-                allowClear: true
+                allowClear: true,
+                templateResult: renderDeviceOption,
+                templateSelection: renderDeviceOption
             });
 
             // Highlight templates that have no hardware_models restriction -
