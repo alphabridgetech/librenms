@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'Settings',
     'readonly' => 'Set in config.php. Remove it from config.php to enable this field.',
@@ -61,15 +63,15 @@ return [
             'virtualization' => ['name' => 'Virtualization Module'],
         ],
         'external' => [
-            'binaries' => ['name' => 'Binary Locations'],
             'location' => ['name' => 'Location Settings'],
             'graylog' => ['name' => 'Graylog Integration'],
             'oxidized' => ['name' => 'Oxidized Integration'],
             'mac_oui' => ['name' => 'Mac OUI Lookup Integration'],
             'peeringdb' => ['name' => 'PeeringDB Integration'],
             'nfsen' => ['name' => 'NfSen Integration'],
+            'nvd' => ['name' => 'NVD CVE Matching Integration'],
             'unix-agent' => ['name' => 'Unix-Agent Integration'],
-            'smokeping' => ['name' => 'Smokeping Integration'],
+            'smokeping' => ['name' => 'SmokePing Integration'],
             'snmptrapd' => ['name' => 'SNMP Traps Integration'],
             'rancid' => ['name' => 'RANCID Integration'],
             'unimus' => ['name' => 'Unimus Integration'],
@@ -184,23 +186,23 @@ return [
             ],
             'admins' => [
                 'description' => 'Issue alerts to admins (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Use a Mail alert transport with Contact Type "Role" set to Admin instead.',
             ],
             'default_copy' => [
                 'description' => 'Copy all email alerts to default contact (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Use a Mail alert transport with Contact Type "Specified Email" instead.',
             ],
             'default_if_none' => [
                 'description' => 'cannot set in webui? (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Use a Mail alert transport with Contact Type "Specified Email" instead.',
             ],
             'default_mail' => [
                 'description' => 'Default contact (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Use a Mail alert transport with Contact Type "Specified Email" instead.',
             ],
             'default_only' => [
                 'description' => 'Send alerts to default contact only (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. When enabled, the other contact settings are ignored. Use a Mail alert transport with Contact Type "Specified Email" instead.',
             ],
             'disable' => [
                 'description' => 'Disable alerting',
@@ -212,11 +214,11 @@ return [
             ],
             'fixed-contacts' => [
                 'description' => 'Disable contact changes for active alerts',
-                'help' => 'If enabled, changes to sysContact or user emails do not apply while an alert is active',
+                'help' => 'If enabled, changes to sysContact or user emails do not apply while an alert is active. Does not affect Mail alert transports, they always use the current contacts.',
             ],
             'globals' => [
                 'description' => 'Issue alerts to read only users (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Also includes admins. Use Mail alert transports with Contact Type "Role" set to Global Read and Admin instead.',
             ],
             'scheduled_maintenance_default_behavior' => [
                 'description' => 'Default behavior for scheduled maintenance',
@@ -229,12 +231,12 @@ return [
             ],
             'syscontact' => [
                 'description' => 'Issue alerts to sysContact (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Use a Mail alert transport with Contact Type "Device sysContact" instead.',
             ],
             'transports' => [
                 'mail' => [
-                    'description' => 'Enable email alerting',
-                    'help' => 'Mail alerting transport',
+                    'description' => 'Enable email alerting (deprecated)',
+                    'help' => 'Does not affect Mail alert transports. Sends an extra email to the deprecated contacts in General Alert Settings. Use Mail alert transports and choose the recipients with Contact Type instead.',
                 ],
             ],
             'tolerance_window' => [
@@ -243,7 +245,7 @@ return [
             ],
             'users' => [
                 'description' => 'Issue alerts to normal users (deprecated)',
-                'help' => 'Deprecated, use the mail alert transport instead.',
+                'help' => 'Does not affect Mail alert transports. Sends to users with access to the device, port or bill. Use a Mail alert transport with Contact Type "Owner(s)" instead.',
             ],
         ],
         'alert_log_purge' => [
@@ -592,6 +594,10 @@ return [
                 'sso' => 'Single Sign On',
             ],
         ],
+        'auth_fallback_local' => [
+            'description' => 'Allow local users to log in if the configured authentication does not know them',
+            'help' => 'Users created in LibreNMS (auth type mysql) can log in with their LibreNMS password when the configured authentication (LDAP, Active Directory, RADIUS, ...) does not know them or cannot be reached.',
+        ],
         'auth_remember' => [
             'description' => 'Remember me duration',
             'help' => 'Number of days to keep a user logged in when the user selects the remember me checkbox.',
@@ -666,6 +672,10 @@ return [
                     'description' => 'Background Map Zoom',
                     'help' => 'Initial map zoom for background geo map',
                 ],
+            ],
+            'edge_font_align' => [
+                'description' => 'Edge Text Alignment',
+                'help' => 'Default text alignment for edge labels',
             ],
             'edge_font_color' => [
                 'description' => 'Edge Text Color',
@@ -772,9 +782,6 @@ return [
             'cisco-pw' => [
                 'description' => 'Cisco PW',
             ],
-            'cisco-vrf-lite' => [
-                'description' => 'Cisco VRF Lite',
-            ],
             'discovery-arp' => [
                 'description' => 'Discovery ARP',
             ],
@@ -792,6 +799,10 @@ return [
             ],
             'hr-device' => [
                 'description' => 'HR Device',
+            ],
+            'packages' => [
+                'description' => 'Packages',
+                'help' => 'Collects installed software packages from the Unix agent or via SNMP from the HOST-RESOURCES-MIB (hrSWInstalledTable). The Unix agent takes precedence when enabled.',
             ],
             'ipv4-addresses' => [
                 'description' => 'IPv4 Addresses',
@@ -829,6 +840,9 @@ return [
             'ports-stack' => [
                 'description' => 'Ports Stack',
             ],
+            'ports-poe' => [
+                'description' => 'PoE',
+            ],
             'processors' => [
                 'description' => 'Processors',
             ],
@@ -839,10 +853,6 @@ return [
 
             'route' => [
                 'description' => 'Route',
-            ],
-
-            'ipmi' => [
-                'description' => 'IPMI',
             ],
 
             'sensors' => [
@@ -910,9 +920,6 @@ return [
             'description' => 'Memcached port',
             'help' => 'The port for the memcached server. Default is 11211',
         ],
-        'enable_ports_etherlike' => [
-            'description' => 'Enable etherlike graphs for ports',
-        ],
         'email_auto_tls' => [
             'description' => 'Auto TLS support',
             'help' => 'Tries TLS first, then falls back to an unencrypted connection',
@@ -927,7 +934,7 @@ return [
         ],
         'email_attach_graphs' => [
             'description' => 'Attach graph images',
-            'help' => 'Generates a graph when an alert occurs and embeds it in the email.',
+            'help' => 'Generates a graph when an alert occurs and embeds it in the email. The Include Graphs option of a Mail alert transport overrides this.',
         ],
         'email_backend' => [
             'description' => 'How to deliver mail',
@@ -945,9 +952,6 @@ return [
         'email_html' => [
             'description' => 'Use HTML emails',
             'help' => 'Send HTML emails',
-        ],
-        'email_sendmail_path' => [
-            'description' => 'Path to sendmail binary',
         ],
         'email_smtp_auth' => [
             'description' => 'SMTP authentication',
@@ -997,10 +1001,6 @@ return [
             'description' => 'Enable Libvirt',
             'help' => 'Enables the libvirt page, which shows the virtual machines of devices.',
         ],
-        'enable_proxmox' => [
-            'description' => 'Enable Proxmox',
-            'help' => 'Enables the Proxmox page, which shows the virtual machines of devices.',
-        ],
         'enable_pseudowires' => [
             'description' => 'Enable Pseudowires',
             'help' => 'Enables the pseudowires page, which shows the pseudowires of devices.',
@@ -1026,20 +1026,16 @@ return [
             'help' => 'Number of devices to show in the down box on the front page',
         ],
         'front_page_settings' => [
-            'top_devices' => [
-                'description' => 'Top Devices',
-                'help' => 'Number of top devices to show on the front page',
+            'top' => [
+                'devices' => [
+                    'description' => 'Top Devices',
+                    'help' => 'Number of top devices to show on the front page',
+                ],
+                'ports' => [
+                    'description' => 'Top Ports',
+                    'help' => 'Number of top ports to show on the front page',
+                ],
             ],
-            'top_ports' => [
-                'description' => 'Top Ports',
-                'help' => 'Number of top ports to show on the front page',
-            ],
-        ],
-        'fping' => [
-            'description' => 'Path to fping',
-        ],
-        'fping6' => [
-            'description' => 'Path to fping6',
         ],
         'fping_options' => [
             'count' => [
@@ -1116,6 +1112,10 @@ return [
                 'help' => 'Does not create outages or decrease availability for devices in maintenance mode.',
             ],
         ],
+        'graph_stat_percentile_disable' => [
+            'description' => 'Disable Percentile for stats graphs globally',
+            'help' => 'Hides the percentile values and lines on graphs that show them',
+        ],
         'graphs' => [
             'row' => [
                 'normal' => [
@@ -1135,6 +1135,10 @@ return [
             'port_speed_zoom' => [
                 'description' => 'Zoom port graphs to port speed',
                 'help' => 'Zoom port graphs so that the maximum is always the port speed. When disabled, port graphs zoom to traffic.',
+            ],
+            'split_axis' => [
+                'description' => 'Split opposing series across zero',
+                'help' => 'Draw opposing series (such as In/Out or Read/Write) above and below the zero axis instead of overlaying them above zero',
             ],
         ],
         'graylog' => [
@@ -1213,7 +1217,15 @@ return [
         ],
         'icmp_check' => [
             'description' => 'ICMP Check',
-            'help' => 'Enable the ICMP check for all devices. Devices are pinged to check if they are up or down. If you disable this, polling can fail to complete in time.',
+            'help' => 'Add the ICMP polling method to new devices. Devices are pinged to check if they are up or down. Existing devices are not changed, edit ICMP on the Polling page of each device. If you disable this, polling can fail to complete in time.',
+        ],
+        'ignore_bsd_os_drives' => [
+            'description' => 'FreeBSD Drives to be ignored',
+            'help' => 'Hide storage on FreeBSD devices whose description matches at least one of these regular expressions',
+        ],
+        'ignore_junos_os_drives' => [
+            'description' => 'JunOS Drives to be ignored',
+            'help' => 'Hide storage on JunOS devices whose description matches at least one of these regular expressions',
         ],
         'ignore_mount' => [
             'description' => 'Mountpoints to be ignored',
@@ -1238,6 +1250,10 @@ return [
         'ignore_mount_string' => [
             'description' => 'Mountpoints containing String to be ignored',
             'help' => 'Do not monitor disk usage of mountpoints that contain at least one of these strings',
+        ],
+        'ignore_mount_type' => [
+            'description' => 'Mountpoint Types to be ignored',
+            'help' => 'Do not monitor disk usage of mountpoints with one of these storage types, for example hrStorageNetworkDisk',
         ],
         'influxdb' => [
             'db' => [
@@ -1409,19 +1425,19 @@ return [
                 'ca' => [
                     'location' => [
                         'description' => 'SSL Certificate Authority Location',
-                        'help' => 'File or directory path to CA certificate(s) for verifying the broker\'s key.',
+                        'help' => "File or directory path to CA certificate(s) for verifying the broker's key.",
                     ],
                 ],
                 'certificate' => [
                     'location' => [
                         'description' => 'SSL Certificate Location',
-                        'help' => 'Path to client\'s public key (PEM) used for authentication.',
+                        'help' => "Path to client's public key (PEM) used for authentication.",
                     ],
                 ],
                 'key' => [
                     'location' => [
                         'description' => 'SSL Certificate Key Location',
-                        'help' => 'Path to client\'s private key (PEM) used for authentication.',
+                        'help' => "Path to client's private key (PEM) used for authentication.",
                     ],
                     'password' => [
                         'description' => 'SSL Certificate Key Password',
@@ -1431,11 +1447,11 @@ return [
                 'keystore' => [
                     'location' => [
                         'description' => 'SSL Keystore Certificate Location',
-                        'help' => 'Path to client\'s keystore (PKCS#12) used for authentication.',
+                        'help' => "Path to client's keystore (PKCS#12) used for authentication.",
                     ],
                     'password' => [
                         'description' => 'SSL Keystore Key Password',
-                        'help' => 'Client\'s keystore (PKCS#12) password.',
+                        'help' => "Client's keystore (PKCS#12) password.",
                     ],
                 ],
             ],
@@ -1496,12 +1512,11 @@ return [
             'description' => 'Enable L2TP Ports menu',
             'help' => 'Enable L2TP ports menu in the web interface',
         ],
-        'ipmitool' => [
-            'description' => 'Path to ipmtool',
-        ],
-        'ipmi.type' => [
-            'description' => 'IPMI Type',
-            'help' => 'Type of IPMI to use, can be `lan`, `lanplus`, `open`, `sol`, `raw` or `shell`',
+        'ipmi' => [
+            'type' => [
+                'description' => 'IPMI Type',
+                'help' => 'Type of IPMI to use, can be `lan`, `lanplus`, `open`, `sol`, `raw` or `shell`',
+            ],
         ],
         'ipmi_unit' => [
             'description' => 'IPMI Unit',
@@ -1618,6 +1633,20 @@ return [
             'description' => 'Proxy Exceptions',
             'help' => 'Set this as a fallback if the no_proxy environment variable is not available. Comma separated list of IPs, hosts, or domains to ignore.',
         ],
+        'nvd' => [
+            'enabled' => [
+                'description' => 'Enable CVE matching',
+                'help' => 'Scan devices daily for known vulnerabilities in the NIST National Vulnerability Database (NVD) and show the results. Only devices with a supported OS and a discovered version are matched.',
+            ],
+            'api_key' => [
+                'description' => 'NVD API key',
+                'help' => 'Optional but strongly recommended. Scans are much slower without a key. Request a free key at https://nvd.nist.gov/developers/request-an-api-key',
+            ],
+            'base_url' => [
+                'description' => 'NVD API base URL',
+                'help' => 'Only change this if you access the NVD API through a proxy or mirror.',
+            ],
+        ],
         'opentsdb' => [
             'enable' => [
                 'description' => 'Enable',
@@ -1727,6 +1756,10 @@ return [
             'description' => 'Bad Interface ifAlias Regex',
             'help' => 'Network interface IF-MIB:!:ifAlias to ignore, as regular expressions',
         ],
+        'good_if' => [
+            'description' => 'Good Interface ifDescr',
+            'help' => 'Network interface IF-MIB:!:ifDescr to never ignore, even when a bad interface setting matches it',
+        ],
         'bad_ifname_regexp' => [
             'description' => 'Bad Interface ifName Regex',
             'help' => 'Network interface IF-MIB:!:ifName to ignore, as regular expressions',
@@ -1746,11 +1779,12 @@ return [
             'unix-agent' => [
                 'description' => 'Unix Agent',
             ],
+            'packages' => [
+                'description' => 'Packages',
+                'help' => 'Collects installed software packages via SNMP from the HOST-RESOURCES-MIB (hrSWInstalledTable). The unix agent takes precedence when enabled.',
+            ],
             'os' => [
                 'description' => 'OS',
-            ],
-            'ipmi' => [
-                'description' => 'IPMI',
             ],
             'qos' => [
                 'description' => 'QoS',
@@ -1769,6 +1803,9 @@ return [
             ],
             'netstats' => [
                 'description' => 'Netstats',
+            ],
+            'fdb-table' => [
+                'description' => 'FDB Tables',
             ],
             'hr-mib' => [
                 'description' => 'HR Mib',
@@ -1869,6 +1906,9 @@ return [
             'vminfo' => [
                 'description' => 'Hypervisor VM Info',
             ],
+            'vrf' => [
+                'description' => 'VRF',
+            ],
             'ntp' => [
                 'description' => 'NTP',
             ],
@@ -1883,6 +1923,14 @@ return [
             ],
             'xdsl' => [
                 'description' => 'xDSL',
+            ],
+            'ports-poe' => [
+                'description' => 'PoE',
+                'help' => 'Power over Ethernet readings and status for each port',
+            ],
+            'ports-ethernet-stats' => [
+                'description' => 'Ethernet Statistics',
+                'help' => 'Ethernet statistics of each port (EtherLike-MIB), such as FCS errors and collisions',
             ],
             'printer-supplies' => [
                 'description' => 'Printer Supplies',
@@ -1903,9 +1951,11 @@ return [
                 'description' => 'Transceivers',
             ],
         ],
-        'polling.selected_ports' => [
-            'description' => 'Selected Port Polling',
-            'help' => 'Poll only the ports that are up and enabled',
+        'polling' => [
+            'selected_ports' => [
+                'description' => 'Selected Port Polling',
+                'help' => 'Poll only the ports that are up and enabled',
+            ],
         ],
         'ports_fdb_purge' => [
             'description' => 'Port FDB entries older than',
@@ -1927,9 +1977,15 @@ return [
             'description' => 'Purge ports deleted',
             'help' => 'Cleanup done by daily.sh',
         ],
-        'processor.default_perc_warn' => [
-            'description' => 'Default Processor Percentage Warning',
-            'help' => 'Default percentage of processor use before a warning is raised.',
+        'networks_purge' => [
+            'description' => 'Purge unused networks',
+            'help' => 'Remove networks that no longer have any IP addresses',
+        ],
+        'processor' => [
+            'default_perc_warn' => [
+                'description' => 'Default Processor Percentage Warning',
+                'help' => 'Default percentage of processor use before a warning is raised.',
+            ],
         ],
         'prometheus' => [
             'enable' => [
@@ -1940,7 +1996,7 @@ return [
                 'description' => 'URL',
                 'help' => 'The URL of the Prometheus Push Gateway to send data to',
             ],
-            'Job' => [
+            'job' => [
                 'description' => 'Job',
                 'help' => 'Job label for exported metrics',
             ],
@@ -1951,6 +2007,14 @@ return [
             'prefix' => [
                 'description' => 'Prefix',
                 'help' => 'Optional text to prepend to exported metric names',
+            ],
+            'user' => [
+                'description' => 'Username',
+                'help' => 'Username for basic authentication to the Prometheus Push Gateway. Used only when a password is also set.',
+            ],
+            'password' => [
+                'description' => 'Password',
+                'help' => 'Password for basic authentication to the Prometheus Push Gateway. Used only when a username is also set.',
             ],
         ],
         'public_status' => [
@@ -2025,10 +2089,6 @@ return [
             'description' => 'RANCID Repository Type',
             'help' => 'Type of repository used by RANCID, used to display config diffs on device pages',
         ],
-        'rancid_repo_url' => [
-            'description' => 'RANCID Repository URL',
-            'help' => 'RANCID repository URL, used to point at GitWeb that visualizes a bare Git repository',
-        ],
         'rancid_ignorecomments' => [
             'description' => 'RANCID Ignore Comments',
             'help' => 'Ignore comments when comparing RANCID configs, used to display config diffs on device pages',
@@ -2047,19 +2107,27 @@ return [
                 'help' => 'Dumps errors that are normally hidden, so that a developer can find and fix the problems.',
             ],
             'throttle' => [
-                'description' => 'Throttle Error Reports',
-                'help' => 'Reports are sent only once in this number of seconds. Without this limit, an error in common code can produce many reports. Set to 0 to disable the throttle.',
+                'description' => 'Exception Log Limit',
+                'help' => 'Maximum number of times the same exception type is logged per minute. Without this limit, an error in common code can flood the log. Set to 0 to disable the limit.',
             ],
         ],
         'rewrite_if' => [
             'description' => 'Rewrite ifDescr',
             'help' => 'Rewrite ifDescr to remove the interface type and number. For example, GigabitEthernet0/1 becomes GigabitEthernet.',
         ],
+        'rewrite_if_regexp' => [
+            'description' => 'Rewrite ifDescr Regex',
+            'help' => 'Replace the parts of ifDescr that match these regular expressions with the given text. The match ignores case.',
+        ],
         'route_purge' => [
             'description' => 'Route entries older than',
             'help' => 'Cleanup done by daily.sh',
         ],
         'rrd' => [
+            'backend' => [
+                'description' => 'RRD storage backend',
+                'help' => 'rrdtool runs rrdtool commands. php-rrd writes and draws graphs with the php-rrd extension, which is faster, and uses rrdtool to list files and check if they exist when rrdcached is set. Both send commands to rrdcached when it is set.',
+            ],
             'heartbeat' => [
                 'description' => 'Change the rrd heartbeat value (default 600)',
             ],
@@ -2083,9 +2151,6 @@ return [
         'rrdcached' => [
             'description' => 'Enable rrdcached (socket)',
             'help' => 'Set the location of the rrdcached socket to enable rrdcached. This can be a unix or network socket (unix:/run/rrdcached.sock or localhost:42217).',
-        ],
-        'rrdtool' => [
-            'description' => 'Path to rrdtool',
         ],
         'rrdtool_tune' => [
             'description' => 'Tune all rrd port files to use max values',
@@ -2121,7 +2186,7 @@ return [
                     'legacy' => 'Legacy (Unrestricted)',
                     'cron' => 'Cron (lnms device:discover)',
                     'dispatcher' => 'Dispatcher Service',
-                    'scheduler' => 'Scheduler (queue workers, experimental)',
+                    'worker' => 'Queue Workers (experimental)',
                 ],
             ],
             'ping' => [
@@ -2141,7 +2206,7 @@ return [
                     'legacy' => 'Legacy (Unrestricted)',
                     'cron' => 'Cron (poller.php)',
                     'dispatcher' => 'Dispatcher Service',
-                    'scheduler' => 'Scheduler (queue workers, experimental)',
+                    'worker' => 'Queue Workers (experimental)',
                 ],
             ],
             'services' => [
@@ -2259,17 +2324,17 @@ return [
             ],
         ],
         'snmp' => [
+            'backend' => [
+                'description' => 'SNMP polling backend',
+                'help' => 'Net-Snmp runs external snmp* commands.  Php-Snmp uses the php-snmp module starting from php 8.6 for improved performance.',
+            ],
             'transports' => [
                 'description' => 'Transport (priority)',
                 'help' => 'Select the enabled transports and put them in the order to try.',
             ],
-            'version' => [
-                'description' => 'Version (priority)',
-                'help' => 'Select the enabled versions and put them in the order to try.',
-            ],
-            'community' => [
-                'description' => 'Communities (priority)',
-                'help' => 'Enter the community strings for v1 and v2c and put them in the order to try',
+            'default_credentials' => [
+                'description' => 'Default Credentials (priority)',
+                'help' => 'Select default SNMP credentials and put them in the order to try during device discovery and addition.',
             ],
             'max_oid' => [
                 'description' => 'Max OIDs',
@@ -2301,37 +2366,6 @@ return [
                 'description' => 'Retries',
                 'help' => 'How many times to retry the query',
             ],
-            'v3' => [
-                'description' => 'SNMP v3 Authentication (priority)',
-                'help' => 'Set up the v3 authentication variables and put them in the order to try',
-                'auth' => 'Auth',
-                'crypto' => 'Crypto',
-                'fields' => [
-                    'authalgo' => 'Algorithm',
-                    'authlevel' => 'Level',
-                    'authname' => 'Username',
-                    'authpass' => 'Password',
-                    'cryptoalgo' => 'Algorithm',
-                    'cryptopass' => 'Password',
-                ],
-                'level' => [
-                    'noAuthNoPriv' => 'No Authentication, No Privacy',
-                    'authNoPriv' => 'Authentication, No Privacy',
-                    'authPriv' => 'Authentication and Privacy',
-                ],
-            ],
-        ],
-        'snmpbulkwalk' => [
-            'description' => 'Path to snmpbulkwalk',
-        ],
-        'snmpget' => [
-            'description' => 'Path to snmpget',
-        ],
-        'snmpgetnext' => [
-            'description' => 'Path to snmpgetnext',
-        ],
-        'snmptranslate' => [
-            'description' => 'Path to snmptranslate',
         ],
         'snmptraps' => [
             'eventlog' => [
@@ -2342,9 +2376,6 @@ return [
                 'description' => 'Enable detailed logs',
                 'help' => 'Add all OIDs received with the trap in the eventlog',
             ],
-        ],
-        'snmpwalk' => [
-            'description' => 'Path to snmpwalk',
         ],
         'ssl_certificates' => [
             'auto_discover' => [
@@ -2441,9 +2472,6 @@ return [
             'description' => 'Title Image',
             'help' => 'Overrides the default title image. An SVG from the same server is included, and the SVG can use currentColor to match the current theme.',
         ],
-        'traceroute' => [
-            'description' => 'Path to traceroute',
-        ],
         'twofactor' => [
             'description' => 'Two-Factor',
             'help' => 'Allow users to activate and use Timebased (TOTP) or Counterbased (HOTP) One-Time Passwords (OTP)',
@@ -2498,9 +2526,6 @@ return [
         'uptime_warning' => [
             'description' => 'Show Device as warning if Uptime below (seconds)',
             'help' => 'Shows a device as a warning if the uptime is below this value. The custom map status also uses this setting. 0 disables the warning. The default is 24h.',
-        ],
-        'virsh' => [
-            'description' => 'Path to virsh',
         ],
         'web_mouseover' => [
             'description' => 'Enable mouseover',
@@ -2559,33 +2584,31 @@ return [
                 'description' => 'Set the max search result limit',
                 'help' => 'Global search results limit',
             ],
-            'global_search.arp' => [
-                'description' => 'Global search ARP',
-                'help' => 'Search the ARP caches of your devices to find where devices are connected',
-            ],
-            'global_search.fdb' => [
-                'description' => 'Global search FDB entries',
-                'help' => 'Search the bridge forwarding tables of your devices to find where devices are connected',
-            ],
-            'global_search.eventlogs' => [
-                'description' => 'Global search event logs',
-                'help' => 'Find matching event logs in the global search results',
-            ],
-            'global_search.health' => [
-                'description' => 'Global search health',
-                'help' => 'Find matching health sensors in the global search results',
-            ],
-            'global_search.ports' => [
-                'description' => 'Global search ports',
-                'help' => 'Find matching ports in the global search results',
-            ],
-            'global_search.routing' => [
-                'description' => 'Global search route peers',
-                'help' => 'Find matching routing peers in the global search results',
-            ],
-            'graph_stacked' => [
-                'description' => 'Use stacked graphs',
-                'help' => 'Display stacked graphs instead of inverted graphs',
+            'global_search' => [
+                'arp' => [
+                    'description' => 'Global search ARP',
+                    'help' => 'Search the ARP caches of your devices to find where devices are connected',
+                ],
+                'fdb' => [
+                    'description' => 'Global search FDB entries',
+                    'help' => 'Search the bridge forwarding tables of your devices to find where devices are connected',
+                ],
+                'eventlogs' => [
+                    'description' => 'Global search event logs',
+                    'help' => 'Find matching event logs in the global search results',
+                ],
+                'health' => [
+                    'description' => 'Global search health',
+                    'help' => 'Find matching health sensors in the global search results',
+                ],
+                'ports' => [
+                    'description' => 'Global search ports',
+                    'help' => 'Find matching ports in the global search results',
+                ],
+                'routing' => [
+                    'description' => 'Global search route peers',
+                    'help' => 'Find matching routing peers in the global search results',
+                ],
             ],
             'graph_type' => [
                 'description' => 'Set the graph type',
@@ -2598,10 +2621,6 @@ return [
             'min_graph_height' => [
                 'description' => 'Set the minimum graph height',
                 'help' => 'Minimum Graph Height (default: 300)',
-            ],
-            'graph_stat_percentile_disable' => [
-                'description' => 'Disable Percentile for stats graphs globally',
-                'help' => 'Hides the percentile values and lines on graphs that show them',
             ],
         ],
         'device_display_default' => [
@@ -2630,21 +2649,23 @@ return [
             'description' => 'Averaging factor',
             'help' => 'A moving average is calculated with an exponential weighted moving average function. This factor controls how much the current value affects the average. Values closer to 1 make the average change more quickly.',
         ],
-        'smokeping.integration' => [
-            'description' => 'Enable',
-            'help' => 'Enable smokeping integration',
-        ],
-        'smokeping.dir' => [
-            'description' => 'Path to rrds',
-            'help' => 'Full path to Smokeping RRDs',
-        ],
-        'smokeping.pings' => [
-            'description' => 'Pings',
-            'help' => 'Number of pings configured in Smokeping',
-        ],
-        'smokeping.url' => [
-            'description' => 'URL to smokeping',
-            'help' => 'Full URL to the smokeping gui',
+        'smokeping' => [
+            'integration' => [
+                'description' => 'Enable',
+                'help' => 'Enable SmokePing integration',
+            ],
+            'dir' => [
+                'description' => 'Path to RRDs',
+                'help' => 'Full path to SmokePing RRDs',
+            ],
+            'pings' => [
+                'description' => 'Pings',
+                'help' => 'Number of pings configured in SmokePing',
+            ],
+            'url' => [
+                'description' => 'URL to SmokePing',
+                'help' => 'Full URL to the SmokePing GUI',
+            ],
         ],
         'default_snmp' => [
             'enabled' => [
@@ -2721,8 +2742,6 @@ return [
         'select' => ':value is not an allowed value',
         'text' => ':value is not allowed',
         'array' => 'Invalid format',
-        'password-array' => 'Invalid format',
-        'executable' => ':value is not a valid executable',
         'directory' => ':value is not a valid directory',
     ],
 ];

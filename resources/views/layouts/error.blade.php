@@ -76,11 +76,6 @@
     <p>{{ __("Check your log for more details.") }} ({{ isset($log_file) ? $log_file : 'Telequill.log' }})</p>
 
     <p>{{ __("If you need additional help, you can find how to get help at") }} <a target="_blank" href="https://support.alphabridge.tech/">https://support.alphabridge.tech/</a>.</p>
-
-    @if(! empty(Flare::sentReports()->all()))
-        <p>{{ __("Please include this Error-ID when reporting problems:") }} <b>{{ Flare::sentReports()->latestUuid() }}</b></p>
-        <h1>here show licence details </h1>
-    @endif
 </div>
 </body>
 </html>

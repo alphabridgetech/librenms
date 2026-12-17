@@ -305,7 +305,7 @@
             "type": "boolean"
         },
         "alert.transports.mail": {
-            "default": 5,
+            "default": false,
             "group": "alerting",
             "section": "email",
             "order": 0,
@@ -739,6 +739,7 @@
                 "value.*": "array|array_keys_not_empty",
                 "value.*.listener": ["not_regex:/[:|@]/", "regex:/^\\\\SocialiteProviders\\\\[^\\\\]+\\\\[^\\\\]+ExtendSocialite$/"],
                 "value.*.redirect": "url",
+                "value.*.attribute_map": "array",
                 "value.saml.metadata": "url_or_xml",
                 "value.saml.acs": "url",
                 "value.saml.entityid": "url"
@@ -928,6 +929,13 @@
             "order": 18,
             "type": "text"
         },
+        "auth_ldap_phoneattr": {
+            "default": "mobile",
+            "group": "auth",
+            "section": "ldap",
+            "order": 19,
+            "type": "text"
+        },
         "auth_ldap_group": {
             "default": "",
             "group": "auth",
@@ -1085,6 +1093,13 @@
                 "ldap-authorization": "Externally authenticated LDAP",
                 "sso": "Single Sign On"
             }
+        },
+        "auth_fallback_local": {
+            "default": false,
+            "group": "auth",
+            "section": "general",
+            "order": 3,
+            "type": "boolean"
         },
         "auth_remember": {
             "default": 30,
@@ -1318,16 +1333,6 @@
         "billing.base": {
             "default": 1000,
             "type": "integer"
-        },
-        "branding": {
-            "default": {
-                "default": {}
-            },
-            "type": "array",
-            "validate": {
-                "value": "array",
-                "value.*": "array"
-            }
         },
         "callback_clear": {
             "default": "https://stats.librenms.org/clear.php",
@@ -1583,6 +1588,14 @@
             "section": "port-descr",
             "order": 11
         },
+        "datastore.canonical_metrics": {
+            "default": false,
+            "type": "boolean"
+        },
+        "datastore.descriptive_labels": {
+            "default": true,
+            "type": "boolean"
+        },
         "dateformat.byminute": {
             "default": "Y-m-d H:i",
             "type": "text"
@@ -1684,11 +1697,6 @@
             "type": "float",
             "validate": {
                 "value": "numeric|between:0.000001,0.9"
-            },
-            "when": {
-                "setting": "icmp_check",
-                "operator": "equals",
-                "value": true
             }
         },
         "device_traffic_descr": {
@@ -1717,81 +1725,87 @@
             "section": "graph",
             "order": 8
         },
-        "device_types": {
-            "default": [
-                {
-                    "icon": "hard-drive",
-                    "text": "Appliance",
-                    "type": "appliance"
-                },
-                {
-                    "icon": "people-arrows",
-                    "text": "Collaboration",
-                    "type": "collaboration"
-                },
-                {
-                    "icon": "temperature-full",
-                    "text": "Environment",
-                    "type": "environment"
-                },
-                {
-                    "icon": "shield",
-                    "text": "Firewalls",
-                    "type": "firewall"
-                },
-                {
-                    "icon": "scale-balanced",
-                    "text": "Load Balancers",
-                    "type": "loadbalancer"
-                },
-                {
-                    "icon": "door-open",
-                    "text": "Management",
-                    "type": "management"
-                },
-                {
-                    "icon": "network-wired",
-                    "text": "Network",
-                    "type": "network"
-                },
-                {
-                    "icon": "print",
-                    "text": "Printers",
-                    "type": "printer"
-                },
-                {
-                    "icon": "plug",
-                    "text": "Power",
-                    "type": "power"
-                },
-                {
-                    "icon": "server",
-                    "text": "Servers",
-                    "type": "server"
-                },
-                {
-                    "icon": "database",
-                    "text": "Storage",
-                    "type": "storage"
-                },
-                {
-                    "icon": "wifi",
-                    "text": "Wireless",
-                    "type": "wireless"
-                },
-                {
-                    "icon": "computer",
-                    "text": "Workstation",
-                    "type": "workstation"
-                }
-            ],
-            "type": "array",
+        "device_types.*": {
+            "type": "text",
             "validate": {
-                "value": "array",
-                "value.*.icon": "required|string",
-                "value.*.text": "required|string",
-                "value.*.type": "required|string"
+                "value": "string"
             }
+        },
+        "device_types.audiovisual": {
+            "default": "photo-film",
+            "type": "text"
+        },
+        "device_types.collaboration": {
+            "default": "people-arrows",
+            "type": "text"
+        },
+        "device_types.environment": {
+            "default": "temperature-full",
+            "type": "text"
+        },
+        "device_types.firewall": {
+            "default": "shield",
+            "type": "text"
+        },
+        "device_types.iot": {
+            "default": "microchip",
+            "type": "text"
+        },
+        "device_types.loadbalancer": {
+            "default": "scale-balanced",
+            "type": "text"
+        },
+        "device_types.management": {
+            "default": "door-open",
+            "type": "text"
+        },
+        "device_types.network": {
+            "default": "network-wired",
+            "type": "text"
+        },
+        "device_types.optical": {
+            "default": "wave-square",
+            "type": "text"
+        },
+        "device_types.power": {
+            "default": "plug",
+            "type": "text"
+        },
+        "device_types.printer": {
+            "default": "print",
+            "type": "text"
+        },
+        "device_types.security": {
+            "default": "user-shield",
+            "type": "text"
+        },
+        "device_types.server": {
+            "default": "server",
+            "type": "text"
+        },
+        "device_types.storage": {
+            "default": "database",
+            "type": "text"
+        },
+        "device_types.surveillance": {
+            "default": "video",
+            "type": "text"
+        },
+        "device_types.timing": {
+            "default": "clock",
+            "type": "text"
+        },
+        "device_types.voice": {
+            "default": "phone",
+            "type": "text"
+        },
+        "device_types.wireless": {
+            "default": "wifi",
+            "type": "text"
+        },
+        "device_types.workstation": {
+            "default": "computer",
+            "type": "text"
         },
         "disabled_sensors": {
             "type": "array",
@@ -1849,6 +1863,13 @@
             "default": true,
             "type": "boolean"
         },
+        "discovery_modules.ports-poe": {
+            "order": 251,
+            "group": "discovery",
+            "section": "discovery_modules",
+            "default": true,
+            "type": "boolean"
+        },
         "discovery_modules.xdsl": {
             "order": 255,
             "group": "discovery",
@@ -1891,13 +1912,6 @@
             "default": true,
             "type": "boolean"
         },
-        "discovery_modules.cisco-vrf-lite": {
-            "order": 80,
-            "group": "discovery",
-            "section": "discovery_modules",
-            "default": true,
-            "type": "boolean"
-        },
         "discovery_modules.mac-accounting": {
             "order": 60,
             "group": "discovery",
@@ -1916,7 +1930,7 @@
             "order": 360,
             "group": "discovery",
             "section": "discovery_modules",
-            "default": false,
+            "default": true,
             "type": "boolean"
         },
         "discovery_modules.ospfv3": {
@@ -1996,13 +2010,6 @@
             "default": true,
             "type": "boolean"
         },
-        "discovery_modules.ipmi": {
-            "order": 285,
-            "group": "discovery",
-            "section": "discovery_modules",
-            "default": true,
-            "type": "boolean"
-        },
         "discovery_modules.storage": {
             "order": 300,
             "group": "discovery",
@@ -2012,6 +2019,13 @@
         },
         "discovery_modules.hr-device": {
             "order": 140,
+            "group": "discovery",
+            "section": "discovery_modules",
+            "default": true,
+            "type": "boolean"
+        },
+        "discovery_modules.packages": {
+            "order": 145,
             "group": "discovery",
             "section": "discovery_modules",
             "default": true,
@@ -2300,18 +2314,6 @@
             "order": 3,
             "type": "boolean"
         },
-        "email_sendmail_path": {
-            "default": "/usr/sbin/sendmail",
-            "group": "alerting",
-            "section": "email",
-            "order": 5,
-            "type": "executable",
-            "when": {
-                "setting": "email_backend",
-                "operator": "equals",
-                "value": "sendmail"
-            }
-        },
         "email_smtp_auth": {
             "default": false,
             "group": "alerting",
@@ -2468,22 +2470,8 @@
             "section": "virtualization",
             "order": 0
         },
-        "enable_proxmox": {
-            "default": false,
-            "type": "boolean",
-            "group": "discovery",
-            "section": "virtualization",
-            "order": 1
-        },
         "enable_ports_adsl": {
             "default": true,
-            "type": "boolean"
-        },
-        "enable_ports_etherlike": {
-            "group": "webui",
-            "section": "device",
-            "order": 23,
-            "default": false,
             "type": "boolean"
         },
         "enable_ports_junoseatmvp": {
@@ -2508,14 +2496,6 @@
             "default": false,
             "type": "boolean"
         },
-        "enable_vrf_lite_cisco": {
-            "default": true,
-            "type": "boolean"
-        },
-        "enable_vrfs": {
-            "default": true,
-            "type": "boolean"
-        },
         "error_font": {
             "type": "text"
         },
@@ -2534,31 +2514,16 @@
             "order": 2,
             "type": "text"
         },
-        "fping": {
-            "default": "fping",
-            "group": "external",
-            "section": "binaries",
-            "order": 0,
-            "type": "executable"
-        },
-        "fping6": {
-            "default": "fping6",
-            "group": "external",
-            "section": "binaries",
-            "order": 1,
-            "type": "executable"
+        "first_run_complete": {
+            "default": false,
+            "type": "boolean"
         },
         "fping_options.count": {
             "default": 3,
             "group": "poller",
             "section": "ping",
             "order": 2,
-            "type": "text",
-            "when": {
-                "setting": "icmp_check",
-                "operator": "equals",
-                "value": true
-            }
+            "type": "text"
         },
         "fping_options.interval": {
             "default": 500,
@@ -2566,12 +2531,7 @@
             "group": "poller",
             "section": "ping",
             "order": 3,
-            "type": "text",
-            "when": {
-                "setting": "icmp_check",
-                "operator": "equals",
-                "value": true
-            }
+            "type": "text"
         },
         "fping_options.timeout": {
             "default": 500,
@@ -2579,12 +2539,7 @@
             "group": "poller",
             "section": "ping",
             "order": 4,
-            "type": "text",
-            "when": {
-                "setting": "icmp_check",
-                "operator": "equals",
-                "value": true
-            }
+            "type": "text"
         },
         "front_page": {
             "default": "default",
@@ -2920,6 +2875,19 @@
                 "22CCBB",
                 "00BBCC",
                 "0099CC",
+                "3366BB",
+                "AA3355",
+                "881177",
+                "CC6666",
+                "EEDD00",
+                "44DD88",
+                "99DD55"
+            ],
+            "type": "array"
+        },
+        "graph_colours.stats": {
+            "default": [
+                "663399",
                 "3366BB",
                 "AA3355",
                 "881177",
@@ -4637,6 +4605,13 @@
             "section": "graph",
             "order": 4
         },
+        "graphs.split_axis": {
+            "default": true,
+            "group": "webui",
+            "section": "graph",
+            "order": 2,
+            "type": "boolean"
+        },
         "graphs.row.normal": {
             "default": {
                 "sixhour": "6 Hours",
@@ -5356,13 +5331,6 @@
             "section": "ipmi",
             "order": 1
         },
-        "ipmitool": {
-            "default": "/usr/bin/ipmitool",
-            "group": "external",
-            "section": "binaries",
-            "order": 3,
-            "type": "executable"
-        },
         "irc_alert": {
             "default": false,
             "type": "boolean"
@@ -5531,16 +5499,25 @@
             "order": 0,
             "type": "boolean"
         },
-        "map.engine": {
-            "default": "leaflet",
-            "type": "select",
-            "options": {
-                "leaflet": "Leaflet",
-                "mapeal": "Mapeal"
-            }
+        "nvd.enabled": {
+            "default": false,
+            "group": "external",
+            "section": "nvd",
+            "order": 0,
+            "type": "boolean"
         },
-        "mapael.default_map": {
-            "default": "maps/world_countries.js",
+        "nvd.api_key": {
+            "default": "",
+            "group": "external",
+            "section": "nvd",
+            "order": 1,
+            "type": "password"
+        },
+        "nvd.base_url": {
+            "default": "https://services.nvd.nist.gov/rest/json",
+            "group": "external",
+            "section": "nvd",
+            "order": 2,
             "type": "text"
         },
         "mib_dir": {
@@ -5669,13 +5646,6 @@
             "group": "webui",
             "section": "worldmap",
             "order": 10
-        },
-        "nfdump": {
-            "default": "/usr/bin/nfdump",
-            "group": "external",
-            "section": "binaries",
-            "order": 8,
-            "type": "executable"
         },
         "nfsen_enable": {
             "default": false,
@@ -5824,10 +5794,6 @@
         "notifications.local": {
             "default": "misc/notifications.rss",
             "type": "text"
-        },
-        "old_graphs": {
-            "default": true,
-            "type": "boolean"
         },
         "opentsdb.co": {
             "type": "boolean",
@@ -6076,10 +6042,6 @@
             "units": "seconds",
             "order": 3
         },
-        "page_title_prefix": {
-            "default": "",
-            "type": "text"
-        },
         "page_title_suffix": {
             "type": "text"
         },
@@ -6159,6 +6121,13 @@
             "default": false,
             "type": "boolean"
         },
+        "poller_modules.packages": {
+            "order": 425,
+            "group": "poller",
+            "section": "poller_modules",
+            "default": false,
+            "type": "boolean"
+        },
         "poller_modules.core": {
             "default": true,
             "type": "boolean",
@@ -6175,13 +6144,6 @@
         },
         "poller_modules.availability": {
             "order": 25,
-            "group": "poller",
-            "section": "poller_modules",
-            "default": true,
-            "type": "boolean"
-        },
-        "poller_modules.ipmi": {
-            "order": 210,
             "group": "poller",
             "section": "poller_modules",
             "default": true,
@@ -6271,6 +6233,20 @@
             "default": false,
             "type": "boolean"
         },
+        "poller_modules.ports-poe": {
+            "order": 346,
+            "group": "poller",
+            "section": "poller_modules",
+            "default": true,
+            "type": "boolean"
+        },
+        "poller_modules.ports-ethernet-stats": {
+            "order": 347,
+            "group": "poller",
+            "section": "poller_modules",
+            "default": false,
+            "type": "boolean"
+        },
         "poller_modules.arp-table": {
             "order": 17,
             "group": "poller",
@@ -6332,11 +6308,25 @@
             "default": false,
             "type": "boolean"
         },
+        "poller_modules.vrf": {
+            "order": 420,
+            "group": "poller",
+            "section": "poller_modules",
+            "default": false,
+            "type": "boolean"
+        },
         "poller_modules.wireless": {
             "order": 440,
             "group": "poller",
             "section": "poller_modules",
             "default": true,
+            "type": "boolean"
+        },
+        "poller_modules.fdb-table": {
+            "order": 185,
+            "group": "poller",
+            "section": "poller_modules",
+            "default": false,
             "type": "boolean"
         },
         "poller_modules.ospf": {
@@ -6705,20 +6695,12 @@
             "options": {
                 "svn": "SVN",
                 "git": "Git",
-                "git-bare": "Git bare"
+                "git-bare": "Git bare",
+                "cvs": "CVS (current config only)"
             },
             "group": "external",
             "section": "rancid",
             "order": 2
-        },
-        "rancid_repo_url": {
-            "type": "text",
-            "group": "external",
-            "section": "rancid",
-            "validate": {
-                "value": "url"
-            },
-            "order": 3
         },
         "reporting.error": {
             "group": "system",
@@ -6730,7 +6712,6 @@
         "reporting.throttle": {
             "default": 30,
             "type": "integer",
-            "units": "seconds",
             "group": "system",
             "section": "reporting",
             "order": 3
@@ -6775,6 +6756,17 @@
             "section": "cleanup",
             "order": 2,
             "type": "integer"
+        },
+        "rrd.backend": {
+            "default": "rrdtool",
+            "group": "poller",
+            "section": "rrdtool",
+            "order": 13,
+            "type": "select",
+            "options": {
+                "rrdtool": "rrdtool",
+                "php-rrd": "php-rrd"
+            }
         },
         "rrd.heartbeat": {
             "default": 600,
@@ -6837,13 +6829,6 @@
             "default": false,
             "type": "boolean"
         },
-        "rrdtool": {
-            "default": "rrdtool",
-            "group": "external",
-            "section": "binaries",
-            "order": -1,
-            "type": "executable"
-        },
         "rrdtool_tune": {
             "default": false,
             "group": "poller",
@@ -6891,7 +6876,7 @@
                 "legacy": "legacy",
                 "cron": "cron",
                 "dispatcher": "dispatcher",
-                "scheduler": "scheduler"
+                "worker": "worker"
             }
         },
         "schedule_type.ping": {
@@ -6917,7 +6902,7 @@
                 "legacy": "legacy",
                 "cron": "cron",
                 "dispatcher": "dispatcher",
-                "scheduler": "scheduler"
+                "worker": "worker"
             }
         },
         "schedule_type.services": {
@@ -7134,14 +7119,31 @@
             "default": 2,
             "type": "integer"
         },
-        "snmp.community": {
+        "snmp.backend": {
+            "group": "poller",
+            "section": "snmp",
+            "order": 0,
+            "type": "select",
+            "default": "netsnmp",
+            "options": {
+                "netsnmp": "Net-Snmp Process",
+                "phpsnmp": "Php-Snmp Module"
+            }
+        },
+        "snmp.default_credentials": {
             "group": "poller",
             "section": "snmp",
             "order": 2,
-            "type": "password-array",
-            "default": [
-                "public"
-            ]
+            "type": "array-dynamic",
+            "default": [],
+            "options": {
+                "target": "secret",
+                "placeholder": "Select secret to add..."
+            },
+            "validate": {
+                "value": "array",
+                "value.*": "integer|exists:secrets,id"
+            }
         },
         "snmp.unescape": {
             "type": "boolean"
@@ -7211,84 +7213,6 @@
                 "tcp",
                 "tcp6"
             ]
-        },
-        "snmp.v3": {
-            "group": "poller",
-            "section": "snmp",
-            "order": 3,
-            "type": "snmp3auth",
-            "default": [
-                {
-                    "authalgo": "MD5",
-                    "authlevel": "noAuthNoPriv",
-                    "authname": "root",
-                    "authpass": "",
-                    "cryptoalgo": "AES",
-                    "cryptopass": ""
-                }
-            ],
-            "validate": {
-                "value": "array",
-                "value.*.authalgo": "in:MD5,SHA,SHA-224,SHA-256,SHA-384,SHA-512",
-                "value.*.cryptoalgo": "in:AES,AES-192,AES-256,AES-256-C,DES"
-            }
-        },
-        "snmp.version": {
-            "group": "poller",
-            "section": "snmp",
-            "order": 1,
-            "type": "array",
-            "default": [
-                "v2c",
-                "v3",
-                "v1"
-            ],
-            "validate": {
-                "value": "array",
-                "value.*": "in:v1,v2c,v3"
-            }
-        },
-        "snmpbulkwalk": {
-            "default": "/usr/bin/snmpbulkwalk",
-            "group": "external",
-            "section": "binaries",
-            "order": 8,
-            "type": "executable"
-        },
-        "snmpget": {
-            "default": "/usr/bin/snmpget",
-            "group": "external",
-            "section": "binaries",
-            "order": 9,
-            "type": "executable"
-        },
-        "snmpgetnext": {
-            "default": "snmpgetnext",
-            "group": "external",
-            "section": "binaries",
-            "order": 10,
-            "type": "executable"
-        },
-        "snmptranslate": {
-            "default": "/usr/bin/snmptranslate",
-            "group": "external",
-            "section": "binaries",
-            "order": 11,
-            "type": "executable"
-        },
-        "snmpwalk": {
-            "default": "/usr/bin/snmpwalk",
-            "group": "external",
-            "section": "binaries",
-            "order": 12,
-            "type": "executable"
-        },
-        "snmptrap": {
-            "default": "/usr/bin/snmptrap",
-            "group": "external",
-            "section": "binaries",
-            "order": 13,
-            "type": "executable"
         },
         "sso.create_users": {
             "default": true,
@@ -7463,13 +7387,6 @@
             "default": true,
             "type": "boolean"
         },
-        "traceroute": {
-            "default": "traceroute",
-            "group": "external",
-            "section": "binaries",
-            "order": 13,
-            "type": "executable"
-        },
         "transit_descr": {
             "default": ["transit"],
             "type": "array",
@@ -7605,13 +7522,6 @@
         "vertical_summary": {
             "default": 0,
             "type": "integer"
-        },
-        "virsh": {
-            "default": "/usr/bin/virsh",
-            "group": "external",
-            "section": "binaries",
-            "order": 15,
-            "type": "executable"
         },
         "warn.ifdown": {
             "default": true,
@@ -7762,13 +7672,6 @@
             "group": "webui",
             "section": "search",
             "order": 5,
-            "type": "boolean"
-        },
-        "webui.graph_stacked": {
-            "default": false,
-            "group": "webui",
-            "section": "graph",
-            "order": 2,
             "type": "boolean"
         },
         "webui.graph_type": {

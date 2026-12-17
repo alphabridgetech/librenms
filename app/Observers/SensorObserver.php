@@ -9,9 +9,9 @@ use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Log;
 use LibreNMS\Enum\Severity;
 
-class SensorObserver
+readonly class SensorObserver
 {
-    private readonly bool $consoleOutputEnabled;
+    private bool $consoleOutputEnabled;
 
     public function __construct(Application $app)
     {
@@ -32,9 +32,6 @@ class SensorObserver
 
     /**
      * Handle the service "created" event.
-     *
-     * @param  Sensor  $sensor
-     * @return void
      */
     public function created(Sensor $sensor): void
     {
@@ -107,7 +104,7 @@ class SensorObserver
         }
 
         // only post eventlog when relevant columns change
-        if ($sensor->isDirty(['sensor_class', 'sensor_oid', 'sensor_index', 'sensor_type', 'sensor_descr', 'group', 'sensor_divisor', 'sensor_multiplier', 'entPhysicalIndex', 'entPhysicalIndex_measured', 'user_func'])) {
+        if ($sensor->isDirty(['sensor_class', 'sensor_oid', 'sensor_index', 'sensor_type', 'sensor_descr', 'group', 'category', 'sensor_divisor', 'sensor_multiplier', 'entPhysicalIndex', 'entPhysicalIndex_measured', 'user_func'])) {
             Eventlog::log('Sensor Updated: ' . $sensor->sensor_class . ' ' . $sensor->sensor_type . ' ' . $sensor->sensor_index . ' ' . $sensor->sensor_descr, $sensor->device_id, 'sensor', Severity::Notice, $sensor->sensor_id);
         }
     }

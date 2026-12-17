@@ -90,7 +90,7 @@ class DeviceController extends SelectController
         /** @var Device $model */
         return [
             'id' => $model->{$this->id},
-            'text' => $this->id === 'hostname' ? ($model->sysName ?: $model->hostname) : $model->displayName(),
+            'text' => $this->id === 'hostname' ? ($model->sysName ?: $model->hostname) : $model->display,
             'icon' => $model->icon,
         ];
     }

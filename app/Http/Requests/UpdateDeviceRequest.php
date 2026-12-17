@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Facades\LibrenmsConfig;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use LibreNMS\Enum\PollingMethodType;
 
 class UpdateDeviceRequest extends FormRequest
 {
@@ -37,13 +40,24 @@ class UpdateDeviceRequest extends FormRequest
             'ignore_status' => 'nullable|boolean',
             'ssh_user' => 'nullable|string',
             'ssh_pass' => 'nullable|string',
+            ...$this->withoutSnmp() ? [
+                'sysName' => 'nullable|string|max:128',
+                'hardware' => 'nullable|string|max:255',
+                'os' => ['nullable', 'string', Rule::in(array_keys(LibrenmsConfig::get('os', [])))],
+            ] : [],
         ];
     }
 
     /**
+     * Without SNMP, these details are not discovered so the user may set them.
+     */
+    public function withoutSnmp(): bool
+    {
+        return $this->device->pollingMethod(PollingMethodType::Snmp) === null;
+    }
+
+    /**
      * Prepare the data for validation.
-     *
-     * @return void
      */
     protected function prepareForValidation(): void
     {

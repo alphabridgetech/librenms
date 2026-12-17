@@ -51,7 +51,7 @@ class Dispatcher
             return true;
         }
 
-        if (empty($trap->getDevice())) {
+        if (! $trap->getDevice() instanceof \App\Models\Device) {
             Log::warning('Could not find device for trap', ['trap_text' => $trap->raw]);
 
             return false;

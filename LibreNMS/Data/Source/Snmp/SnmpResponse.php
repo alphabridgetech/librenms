@@ -28,13 +28,14 @@ namespace LibreNMS\Data\Source\Snmp;
 
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use LibreNMS\Exceptions\SnmpConnectionException;
 use LibreNMS\Util\Oid;
 use Log;
 
 class SnmpResponse implements \Stringable
 {
     protected const KEY_VALUE_DELIMITER = ' = ';
-    protected const STDERR_ERROR_REGEX = '/(Timeout: No Response from .*|Unknown user name|Authentication failure|Error: OID not increasing: .*)/';
+    protected const STDERR_ERROR_REGEX = '/(Timeout: No Response from .*|snmp\w+: Timeout|Unknown user name|Authentication failure|Error: OID not increasing: .*)/';
     protected const BAD_STRING_REGEX = '/(No Such Instance|No Such Object|No more variables left).*/';
     protected const BAD_VALUE_REGEX = '/(No Such Instance|No Such Object|at this OID|this MIB View|End of MIB| = NULL$).*/';
 
@@ -70,12 +71,12 @@ class SnmpResponse implements \Stringable
     public function raw(): string
     {
         $lines = [];
-        $source = ! empty($this->rawValues) ? $this->rawValues : $this->values;
+        $source = $this->rawValues !== [] ? $this->rawValues : $this->values;
         foreach ($source as $oid => $val) {
             $lines[] = $oid !== '' ? "$oid = $val" : (string) $val;
         }
 
-        return ! empty($lines) ? implode("\n", $lines) . "\n" : ($this->errorMessage ?? '');
+        return $lines !== [] ? implode("\n", $lines) . "\n" : ($this->errorMessage ?? '');
     }
 
     public function isValid(bool $ignore_partial = false): bool
@@ -113,9 +114,31 @@ class SnmpResponse implements \Stringable
         return $this->badString;
     }
 
+    /**
+     * The agent did not answer or rejected the request, as opposed to having no data for it
+     */
+    public function hasConnectionError(): bool
+    {
+        return (bool) preg_match('/Timeout: No Response from|snmp\w+: Timeout|No response from|Unknown user name|Authentication failure|authorizationError/i', $this->stderr);
+    }
+
+    /**
+     * For queries whose result must be known, for example before removing data the device no longer reports
+     *
+     * @throws SnmpConnectionException
+     */
+    public function throwIfConnectionError(): static
+    {
+        if ($this->hasConnectionError()) {
+            throw new SnmpConnectionException(trim($this->stderr));
+        }
+
+        return $this;
+    }
+
     public function isEmpty(): bool
     {
-        return empty($this->values);
+        return $this->values === [];
     }
 
     /**
@@ -209,6 +232,8 @@ class SnmpResponse implements \Stringable
      * Group values by index as specified by $index_count
      * Useful when dealing with numeric oids
      * (By default this counts from right to left, using a negative index count will count from left to right)
+     *
+     * @param  array<array-key, mixed>  $array
      */
     public function groupByIndex(int $index_count = 1, array &$array = []): array
     {
@@ -226,6 +251,8 @@ class SnmpResponse implements \Stringable
     /**
      * Separate the index from the OID name
      * Insert into array as index => oidName
+     *
+     * @param  array<array-key, mixed>  $array
      */
     public function valuesByIndex(array &$array = []): array
     {
@@ -293,7 +320,7 @@ class SnmpResponse implements \Stringable
     public function append(SnmpResponse $response): SnmpResponse
     {
         $newResponse = new SnmpResponse(
-            array_merge($this->rawValues ?: $this->values, ! empty($response->rawValues) ? $response->rawValues : $response->values()),
+            array_merge($this->rawValues ?: $this->values, $response->rawValues !== [] ? $response->rawValues : $response->values()),
             $this->stderr . $response->stderr,
             $this->exitCode ?: $response->exitCode,
             $response->command ?: $this->command,
@@ -322,6 +349,9 @@ class SnmpResponse implements \Stringable
         return explode('.', $key);
     }
 
+    /**
+     * @return array<int, string>
+     */
     public function __sleep()
     {
         return ['values', 'rawValues', 'badString', 'exitCode', 'stderr', 'command', 'errorMessage'];
