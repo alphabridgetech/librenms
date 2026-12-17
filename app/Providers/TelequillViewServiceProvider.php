@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Facades\LibrenmsConfig;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -22,5 +23,22 @@ class TelequillViewServiceProvider extends ServiceProvider
         if (is_dir($path)) {
             View::getFinder()->prependLocation($path);
         }
+
+        // Always load the Telequill theme, whatever the database setting webui.custom_css holds.
+        // ?v= is the CSS file's modified time, so browsers refetch it after every change.
+        // NOTE: do not move this into config.d/ - the container start-up script
+        // (/etc/cont-init.d/03-config.sh) runs `rm -f config.d/*` on every start/reboot.
+        View::composer('layouts.librenmsv1', function () {
+            $file = base_path('html/css/telequill-theme.css');
+            if (! is_file($file)) {
+                return;
+            }
+            $others = array_values(array_filter(
+                (array) LibrenmsConfig::get('webui.custom_css', []),
+                fn ($css) => ! str_contains((string) $css, 'telequill-theme.css')
+            ));
+            $others[] = 'css/telequill-theme.css?v=' . filemtime($file);
+            LibrenmsConfig::set('webui.custom_css', $others);
+        });
     }
 }

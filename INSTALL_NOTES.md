@@ -19,13 +19,18 @@ docker exec telequill sh -c 'cd /opt/librenms && lnms maintenance:fetch-ouis'
 
 Verified on 2026-12-15: ran successfully (59111 OUIs) and `/tool/oui-lookup` then showed the search form.
 
-## 2. Telequill theme (automatic)
+## 2. Telequill theme (automatic, survives reboot)
 
-`config.d/telequill-theme.php` loads the design on every request: it adds `css/telequill-theme.css`
-(with `?v=` = the file's modified time, so no manual version bump) and puts the page templates in
-`resources/views/telequill/` ahead of the stock ones. It does not depend on the database setting
-`webui.custom_css`, the Laravel config cache or the provider cache, so a plain `git pull` is enough
-and no commands are needed. Compiled views refresh by themselves within about a minute.
+`app/Providers/TelequillViewServiceProvider.php` adds `css/telequill-theme.css` to every page
+(`?v=` = the file's modified time, so no manual version bump) and puts the templates in
+`resources/views/telequill/` ahead of the stock ones. It ignores the database setting
+`webui.custom_css`.
+
+**Do not put the design loader in `config.d/`.** The container start-up script
+(`/etc/cont-init.d/03-config.sh`) runs `rm -f config.d/*` on every start or reboot, which silently
+removed the design after each restart. The provider is not affected. Every container start also
+rebuilds the config cache, so after a `git pull` simply restart the containers once
+(or run `php artisan config:cache` and reload php-fpm) to pick up new providers.
 
 ## 3. Network scan interval (automatic subnet scan)
 
