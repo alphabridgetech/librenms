@@ -35,3 +35,17 @@ no database setting is needed.
 ```bash
 docker exec telequill sh -c 'cd /opt/librenms && php artisan view:clear && php artisan config:cache && pkill -USR2 php-fpm'
 ```
+
+## 3. Network scan interval (automatic subnet scan)
+
+Settings > Discovery > Network Discovery has **Network scan interval (m)**. Enter the number of
+minutes between automatic scans of the "Autodiscovery Networks" subnets (`0` = off, the default).
+It is run by `app/Providers/TelequillScanScheduleProvider.php` through the Laravel scheduler, so it
+needs the scheduler to be running (it is, in the docker dispatcher) and takes effect within a minute
+of saving. Output goes to `logs/autodiscovery-scan.log`.
+
+The settings page labels come from a generated file that is not in git. After a pull, run:
+
+```bash
+docker exec telequill sh -c 'cd /opt/librenms && php artisan translation:generate && php artisan config:cache && pkill -USR2 php-fpm'
+```

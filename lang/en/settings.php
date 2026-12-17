@@ -1861,6 +1861,10 @@ return [
             'help' => 'Networks from which devices will be discovered automatically.',
         ],
         'autodiscovery' => [
+            'scan_interval' => [
+                'description' => 'Network scan interval',
+                'help' => 'Scan the Autodiscovery Networks for new SNMP devices every this many minutes and add them. 0 = off (scan only when you run "lnms scan").',
+            ],
             'bgp' => [
                 'description' => 'Enable BGP neighbor discovery',
                 'help' => 'Add links and neighbors based on BGP peers',

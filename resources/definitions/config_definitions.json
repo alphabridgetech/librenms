@@ -5281,6 +5281,17 @@
       "section": "autodiscovery",
       "order": 1
     },
+    "autodiscovery.scan_interval": {
+      "type": "integer",
+      "default": 0,
+      "units": "m",
+      "group": "discovery",
+      "section": "autodiscovery",
+      "order": 1,
+      "validate": {
+        "value": "integer|min:0"
+      }
+    },
     "networks_purge": {
       "group": "system",
       "section": "cleanup",
