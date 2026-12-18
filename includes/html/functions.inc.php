@@ -620,7 +620,7 @@ function format_alert_details($alert_idx, $tmp_alerts, $type_info = null)
 }
 
 /**
- * Return the rows from 'ports' for all ports of a certain type as parsed by port_descr_parser.
+ * Return the rows from 'ports' for all ports of a certain type as parsed by ports.description_parser.
  * One or an array of strings can be provided as an argument; if an array is passed, all ports matching
  * any of the types in the array are returned.
  *
