@@ -2,17 +2,36 @@
 
 namespace App\Providers;
 
+use App\Actions\Alerts\RunAlertRulesAction;
+use App\Actions\Alerts\TelequillRunAlertRulesAction;
 use App\Api\Controllers\TelequillLegacyApiController;
+use App\Http\Controllers;
+use App\Http\Controllers\Telequill;
 use App\Http\Middleware\AjaxRedirectToJson;
 use App\Http\Middleware\CheckLicense;
 use App\Http\Middleware\TelequillGuestSiteStyle;
 use App\Http\Middleware\TelequillLicenseGate;
+use App\Http\Parsers\AlertLogDetailParser;
+use App\Http\Parsers\TelequillAlertLogDetailParser;
+use App\Http\Requests;
+use App\Models\AlertLog;
+use App\Models\Device;
+use App\Models\Eventlog;
+use App\Models\Port;
+use App\Models\TelequillEventlog;
+use App\Models\Transceiver;
+use App\Services\Snmptrap\TelequillTraps;
+use App\Services\TelequillAlertForwarder;
 use App\Services\TelequillConfigRepository;
+use App\View\Components\Device\PageTabs;
+use App\View\Components\Device\TelequillEditTabs;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use LibreNMS\Interfaces\SnmptrapHandler;
 
 /**
  * Plugs Telequill into LibreNMS without editing LibreNMS' own files, so pulling
@@ -24,14 +43,44 @@ use Illuminate\Support\ServiceProvider;
  *  - web helpers:          includes/html/telequill_functions.inc.php
  *  - middleware:           'license', 'ajax.redirect', the licence gate on web pages and no
  *                          site style saving before login
+ *  - LibreNMS classes:     Telequill subclasses (CLASSES) that the container hands out instead
+ *  - models:               extra relations and cleanup on delete
+ *  - alerts:               fault changes forwarded as SNMP traps (TelequillAlertForwarder),
+ *                          one alert rule check per device at a time (TelequillAlertLock)
+ *  - SNMP traps:           TelequillTraps around the LibreNMS trap handlers
  *  - the other Telequill providers (theme/views, licence, network scan schedule)
  *
  * The only line LibreNMS' files need is this provider in bootstrap/providers.php.
  */
 class TelequillServiceProvider extends ServiceProvider
 {
+    /**
+     * LibreNMS class => the Telequill subclass used in its place (LibreNMS asks the container for these)
+     *
+     * @var array<class-string, class-string>
+     */
+    private const CLASSES = [
+        Controllers\Table\AlertLogController::class => Telequill\Table\AlertLogController::class,
+        Controllers\Table\AlertsController::class => Telequill\Table\AlertsController::class,
+        Controllers\Table\DeviceController::class => Telequill\Table\DeviceController::class,
+        Controllers\Table\EventlogController::class => Telequill\Table\EventlogController::class,
+        Controllers\Table\InventoryController::class => Telequill\Table\InventoryController::class,
+        Controllers\Table\PortsController::class => Telequill\Table\PortsController::class,
+        Controllers\Select\DeviceController::class => Telequill\Select\DeviceController::class,
+        Controllers\Device\EditDeviceController::class => Telequill\Device\EditDeviceController::class,
+        Requests\UpdateDeviceRequest::class => Requests\Telequill\UpdateDeviceRequest::class,
+        Requests\AlertRuleRequest::class => Requests\Telequill\AlertRuleRequest::class,
+        AlertLogDetailParser::class => TelequillAlertLogDetailParser::class,
+        Eventlog::class => TelequillEventlog::class,
+        RunAlertRulesAction::class => TelequillRunAlertRulesAction::class,
+    ];
+
     public function register(): void
     {
+        foreach (self::CLASSES as $librenmsClass => $telequillClass) {
+            $this->app->bind($librenmsClass, $telequillClass);
+        }
+
         // Telequill settings definitions on top of LibreNMS' (config is created lazily, on first use)
         $this->app->singleton('librenms-config', fn (): TelequillConfigRepository => new TelequillConfigRepository);
 
@@ -51,6 +100,21 @@ class TelequillServiceProvider extends ServiceProvider
 
         $this->loadSettingsLabels();
         $this->loadRoutes();
+        $this->extendModels();
+        $this->extendSnmptraps();
+
+        // <x-device.edit-tabs> with the MIB upload tab (Blade builds components with `new` when given
+        // every constructor argument, so a container binding would not be enough)
+        Blade::component('device.edit-tabs', TelequillEditTabs::class);
+
+        // device configuration tab, after the latency tab
+        if (! isset(PageTabs::$tabsClasses['configuration'])) {
+            $position = array_search('latency', array_keys(PageTabs::$tabsClasses), true);
+            $position = $position === false ? count(PageTabs::$tabsClasses) : $position + 1;
+            PageTabs::$tabsClasses = array_slice(PageTabs::$tabsClasses, 0, $position, true)
+                + ['configuration' => Controllers\Device\Tabs\ConfigurationController::class]
+                + array_slice(PageTabs::$tabsClasses, $position, null, true);
+        }
 
         if ($this->app->runningInConsole()) {
             $this->app->make(ConsoleKernel::class)->addCommandRoutePaths([base_path('routes/telequill-console.php')]);
@@ -81,6 +145,30 @@ class TelequillServiceProvider extends ServiceProvider
         });
     }
 
+    private function extendModels(): void
+    {
+        Port::resolveRelationUsing('devicename', fn (Port $port) => $port->belongsTo(Device::class, 'device_id', 'device_id'));
+        Transceiver::resolveRelationUsing('device', fn (Transceiver $transceiver) => $transceiver->belongsTo(Device::class, 'device_id', 'device_id'));
+
+        Device::deleting(fn (Device $device) => $device->transceivers()->delete());
+        Port::deleting(fn (Port $port) => $port->transceivers()->delete());
+
+        AlertLog::created(fn (AlertLog $log) => TelequillAlertForwarder::alertLogCreated($log));
+    }
+
+    /**
+     * Wrap the handler LibreNMS picks for each trap (its binding is in SnmptrapProvider)
+     */
+    private function extendSnmptraps(): void
+    {
+        $librenmsHandler = $this->app->getBindings()[SnmptrapHandler::class]['concrete'] ?? null;
+        if (! $librenmsHandler instanceof \Closure) {
+            return;
+        }
+
+        $this->app->bind(SnmptrapHandler::class, fn ($app, array $options) => TelequillTraps::handlerFor($librenmsHandler($app, $options), (string) reset($options)));
+    }
+
     /**
      * Add Telequill's labels to the 'settings' translation group. The LibreNMS file is loaded first:
      * once a group has lines, the translator would not read its file any more.
@@ -91,6 +179,12 @@ class TelequillServiceProvider extends ServiceProvider
             $translator->load('*', 'settings', 'en');
             $lines = require lang_path('en/telequill_settings.php');
             $translator->addLines(Arr::dot(['settings' => $lines]), 'en');
+
+            $translator->load('*', 'install', 'en');
+            $translator->addLines([
+                'install.finish.thanks' => 'Thank you for setting up Telequill.',
+                'install.title' => 'Telequill Install',
+            ], 'en');
         });
     }
 }

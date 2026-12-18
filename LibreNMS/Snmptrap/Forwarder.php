@@ -42,7 +42,7 @@ class Forwarder
         $mibDir = LibrenmsConfig::get('mib_dir', base_path('mibs'));
 
         $args = [(string) self::ticks($trap->getOidData('DISMAN-EVENT-MIB::sysUpTimeInstance')), $trapOid];
-        foreach ($trap->getOidValues() as $oid => $value) {
+        foreach (self::oidValues($trap) as $oid => $value) {
             if (! in_array($oid, self::SKIP_OIDS, true)) {
                 array_push($args, $oid, ...self::typedValue($oid, (string) $value));
             }
@@ -65,6 +65,22 @@ class Forwarder
 
         // run in the background so trap processing never waits for receivers or MIB loading
         exec('(' . implode('; ', $commands) . ') > /dev/null 2>&1 &');
+    }
+
+    /**
+     * All varbinds of the trap as oid => value, read like Trap does
+     *
+     * @return array<string, string>
+     */
+    private static function oidValues(Trap $trap): array
+    {
+        $values = [];
+        foreach (array_slice(explode(PHP_EOL, trim($trap->raw)), 2) as $line) {
+            [$oid, $data] = array_pad(explode(' ', $line, 2), 2, '');
+            $values[$oid] = trim($data, '"');
+        }
+
+        return $values;
     }
 
     /**

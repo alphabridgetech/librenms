@@ -164,11 +164,6 @@ class DeviceController extends TableController
             DeviceStatus::IgnoredDown, DeviceStatus::Disabled => 'disabled',
         };
 
-        $hardwareText = htmlspecialchars((string) Rewrite::ciscoHardware($model));
-        if (!empty($model->serial)) {
-            $hardwareText .= '<br /><small class="text-muted"><i class="fa fa-barcode"></i> S/N: ' . htmlspecialchars((string) $model->serial) . '</small>';
-        }
-
         return [
             'extra' => $this->getLabel($model),
             'status' => $status,
@@ -176,7 +171,7 @@ class DeviceController extends TableController
             'icon' => '<img src="' . asset($model->icon) . '" title="' . pathinfo((string) $model->icon, PATHINFO_FILENAME) . '">',
             'hostname' => Url::modernDeviceLink($model, extra: $this->isDetailed() ? $model->name() : ''),
             'metrics' => $this->getMetrics($model),
-            'hardware' => $hardwareText,
+            'hardware' => htmlspecialchars(Rewrite::ciscoHardware($model)),
             'os' => $this->getOsText($model),
             'uptime' => $deviceStatus == DeviceStatus::NeverPolled ? __('device.never_polled') : Time::formatInterval($model->status ? $model->uptime : (int) $model->downSince()->diffInSeconds(null, true), true),
             'location' => htmlspecialchars($this->getLocation($model)),
@@ -212,11 +207,10 @@ class DeviceController extends TableController
 
     private function getOsText(Device $device): string
     {
-        $os_name = LibrenmsConfig::getOsSetting($device->os, 'text', $device->os);
-        $os_text = '<strong>' . htmlspecialchars((string) $os_name) . '</strong>';
+        $os_text = htmlspecialchars(LibrenmsConfig::getOsSetting($device->os, 'text'));
 
-        if (!empty($device->version) || !empty($device->features)) {
-            $os_text .= '<br /><small class="text-muted"><i class="fa fa-code-fork"></i> Ver: ' . htmlspecialchars((string) ($device->version ?: 'N/A')) . ($device->features ? " (" . htmlspecialchars((string) $device->features) . ")" : '') . '</small>';
+        if ($this->isDetailed()) {
+            $os_text .= '<br />' . htmlspecialchars($device->version . ($device->features ? " ($device->features)" : ''));
         }
 
         return $os_text;
@@ -324,13 +318,6 @@ class DeviceController extends TableController
             'href' => 'https://' . $device->hostname . ($http_port ? ':' . $http_port : ''),
             'onclick' => 'http_fallback(this); return false;',
             'icon' => 'fa-globe',
-        ];
-
-        $actions[$row][] = [
-            'title' => 'Launch browser to ' . $device->hostname,
-            'href' => 'http://' . $device->hostname,
-            'onclick' => 'http_fallback(this); return false;',
-            'icon' => 'fa-link',
         ];
 
         foreach (array_values(Arr::wrap(LibrenmsConfig::get('html.device.links'))) as $index => $custom) {

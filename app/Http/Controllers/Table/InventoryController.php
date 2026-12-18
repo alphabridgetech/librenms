@@ -61,27 +61,17 @@ class InventoryController extends TableController
 
     protected function searchFields(Request $request): array
     {
-        return [
-            'entPhysicalDescr',
-            'entPhysicalModelName',
-            'entPhysicalSerialNum',
-            'entPhysicalMfgName',
-            'entPhysicalFirmwareRev',
-            'entPhysicalSoftwareRev',
-        ];
+        return ['entPhysicalDescr', 'entPhysicalModelName', 'entPhysicalSerialNum'];
     }
 
     protected function sortFields(Request $request): array
     {
         return [
-            'device_ip' => 'device_id',
-            'hostname' => 'device_id',
-            'mfg' => 'entPhysicalMfgName',
+            'device' => 'device_id',
             'name' => 'entPhysicalName',
             'descr' => 'entPhysicalDescr',
+            'model' => 'entPhysicalModelName',
             'serial' => 'entPhysicalSerialNum',
-            'fw_rev' => 'entPhysicalFirmwareRev',
-            'sw_rev' => 'entPhysicalSoftwareRev',
             'type' => 'part_type',
         ];
     }
@@ -136,10 +126,6 @@ class InventoryController extends TableController
                 'entPhysical.entPhysicalName',
                 'entPhysical.entPhysicalModelName',
                 'entPhysical.entPhysicalSerialNum',
-                // Telequill: extra inventory columns
-                'entPhysical.entPhysicalMfgName',
-                'entPhysical.entPhysicalFirmwareRev',
-                'entPhysical.entPhysicalSoftwareRev',
             ])->selectRaw('0 as inventory_source');
 
         if (! Gate::forUser($user)->allows('viewAny', Transceiver::class)) {
@@ -164,9 +150,6 @@ class InventoryController extends TableController
             ])
             ->selectRaw("coalesce(nullif(ports.ifName, ''), nullif(ports.ifDescr, ''), transceivers.`index`) as entPhysicalName")
             ->addSelect(['transceivers.model as entPhysicalModelName', 'transceivers.serial as entPhysicalSerialNum'])
-            // Telequill: keep union columns aligned with the physical select above
-            ->addSelect(['transceivers.vendor as entPhysicalMfgName', 'transceivers.revision as entPhysicalFirmwareRev'])
-            ->selectRaw('null as entPhysicalSoftwareRev')
             ->selectRaw('1 as inventory_source')
             ->selectRaw("'transceiver' as part_type");
 
@@ -206,24 +189,12 @@ class InventoryController extends TableController
      */
     public function formatItem(Model $model): array
     {
-        $device = $model->device;
-        $deviceIp = $device
-            ? htmlspecialchars((string) ($device->overwrite_ip ?: (\LibreNMS\Util\IP::isValid($device->hostname) ? $device->hostname : $device->ip)))
-            : '';
-        $hostnameLink = $device
-            ? '<a href="' . route('device.legacy', ['device' => $device->device_id]) . '">' . htmlspecialchars((string) ($device->sysName ?: $device->hostname)) . '</a>'
-            : '';
-
         return [
-            'device_ip' => $deviceIp,
-            'hostname' => $hostnameLink,
-            'mfg' => htmlspecialchars((string) ($model->entPhysicalMfgName ?: '')),
-            'descr' => htmlspecialchars((string) ($model->entPhysicalDescr ?? '')),
-            'name' => htmlspecialchars((string) ($model->entPhysicalName ?? '')),
-            'model' => htmlspecialchars((string) ($model->entPhysicalModelName ?? '')),
-            'serial' => htmlspecialchars((string) ($model->entPhysicalSerialNum ?: '')),
-            'fw_rev' => htmlspecialchars((string) ($model->entPhysicalFirmwareRev ?: '')),
-            'sw_rev' => htmlspecialchars((string) ($model->entPhysicalSoftwareRev ?: '')),
+            'device' => Url::modernDeviceLink($model->device),
+            'descr' => htmlspecialchars((string) $model->entPhysicalDescr),
+            'name' => htmlspecialchars((string) $model->entPhysicalName),
+            'model' => htmlspecialchars((string) $model->entPhysicalModelName),
+            'serial' => htmlspecialchars((string) $model->entPhysicalSerialNum),
             'type' => __('inventory.' . $model->getAttribute('part_type')),
         ];
     }
@@ -234,14 +205,11 @@ class InventoryController extends TableController
     protected function getExportHeaders(): array
     {
         return [
-            'Device IP',
-            'Hostname',
-            'Manufacturer',
+            'Device',
             'Description',
             'Name',
+            'Model',
             'Serial Number',
-            'FW Revision',
-            'SW Revision',
             'Type',
         ];
     }
@@ -253,18 +221,13 @@ class InventoryController extends TableController
      */
     protected function formatExportRow(Model $entPhysical): array
     {
-        $device = $entPhysical->device;
-
         return [
             ...array_map(StringHelpers::neutralizeCsvFormula(...), [
-                $device ? ($device->overwrite_ip ?: (\LibreNMS\Util\IP::isValid($device->hostname) ? $device->hostname : $device->ip)) : '',
-                $device ? ($device->sysName ?: $device->hostname) : '',
-                $entPhysical->entPhysicalMfgName ?: '',
-                $entPhysical->entPhysicalDescr ?: '',
-                $entPhysical->entPhysicalName ?: '',
-                $entPhysical->entPhysicalSerialNum ?: '',
-                $entPhysical->entPhysicalFirmwareRev ?: '',
-                $entPhysical->entPhysicalSoftwareRev ?: '',
+                $entPhysical->device->display ?? '',
+                $entPhysical->entPhysicalDescr,
+                $entPhysical->entPhysicalName,
+                $entPhysical->entPhysicalModelName,
+                $entPhysical->entPhysicalSerialNum,
             ]),
             __('inventory.' . $entPhysical->getAttribute('part_type')),
         ];

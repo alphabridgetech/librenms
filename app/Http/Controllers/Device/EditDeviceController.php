@@ -97,22 +97,6 @@ class EditDeviceController
         $dynamic_groups = $device->groups()->where('type', 'dynamic')->pluck('id')->toArray();
         $device->groups()->sync(array_merge($dynamic_groups, $request->input('static_groups', [])));
 
-
-        
-
-        if($device->ssh_user && $device->ssh_pass) {
-           //create  yaml file for ansible inventory plugin
-           $file = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/' . $device->hostname . ".yml";
-              $yamlContent = $this->generateInventoryYaml($device->hostname, $device->ip, $device->ssh_user, $device->ssh_pass, $device->community);
-           file_put_contents($file, $yamlContent);
-
-        } else {
-            // If SSH credentials are removed, delete the corresponding YAML file
-            $file = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/' . $device->hostname . ".yml";
-            if (file_exists($file)) {
-                unlink($file);
-            }
-        }
         // handle sysLocation update
         if ($device->override_sysLocation) {
             $device->setLocation($request->input('sysLocation'), true, true);
@@ -151,27 +135,4 @@ class EditDeviceController
 
         return response()->redirectToRoute('device.edit', $device->device_id);
     }
-
-    private function generateInventoryYaml($hostname, $ip, $username, $password, $community)
-    {
-        return <<<YAML
-    all:
-      children:
-        alphabridge_devices:
-          hosts:
-            bridge1:
-              ansible_host: {$ip}
-              ansible_user: {$username}
-              ansible_password: {$password}
-              ansible_connection: local
-              ansible_python_interpreter: /usr/bin/python3
-              os: switchv1alphabridge
-              snmpver: v2c
-              community: {$community}
-    
-    YAML;
-    }
-
-
- 
 }

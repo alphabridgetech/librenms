@@ -106,7 +106,7 @@ class AlertRuleRequest extends FormRequest
         ]);
 
         // Convert checkbox values ('on' string) to boolean
-        $this->merge(collect(['invert', 'recovery', 'mute', 'acknowledgement', 'invert_map', 'notify_per_entity', 'override_query', 'snmp_forward'])
+        $this->merge(collect(['invert', 'recovery', 'mute', 'acknowledgement', 'invert_map', 'notify_per_entity', 'override_query'])
             ->mapWithKeys(fn ($field): array => [$field => match ($this->input($field)) {
                 'on', '1', 1, true => true,
                 default => false
@@ -154,9 +154,6 @@ class AlertRuleRequest extends FormRequest
             'query' => $this->ruleQuery,
             'extra' => $this->templateExtra + $this->safe(['invert', 'acknowledgement', 'recovery', 'mute']) + [
                 'options' => ['override_query' => $this->boolean('override_query')],
-                // Telequill: SNMP trap forwarding toggle
-                'snmp_forward' => $this->boolean('snmp_forward'),
-                'count' => '-1',
             ],
             'alert_operation_id' => null,
         ];

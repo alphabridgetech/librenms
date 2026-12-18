@@ -88,6 +88,6 @@
         $("#alerts_device_id_{{ $unique_id }}").val(null).trigger("change");
     });
     init_select2("#alerts_device_id_{{ $unique_id }}", "device", {}, '', "{{ __('All Devices') }}");
-    init_select2("#alerts_hostname_filter_{{ $unique_id }}", "device", {field: "hostname"}, '', "{{ __('All Hostnames') }}");
+    init_select2("#alerts_hostname_filter_{{ $unique_id }}", "device", {key: "hostname"}, '', "{{ __('All Hostnames') }}");
     @endif
 </script>

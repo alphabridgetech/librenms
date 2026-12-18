@@ -4,7 +4,6 @@
 .*
 !/.coderabbit.yaml
 !/.gitignore
-!/resources/templates/.gitkeep
 !/.git-blame-ignore-revs
 !/.editorconfig
 !/.php_cs
@@ -30,10 +29,6 @@ config.php
 html/css/custom/*
 html/images/custom/*
 html/images/custommap/*
-librenms-ansible-inventory-plugin/hosts/*
-librenms-ansible-inventory-plugin/tmp/*
-!librenms-ansible-inventory-plugin/tmp/.gitignore
-librenms-ansible-inventory-plugin/output/*
 includes/custom/*
 junk
 nbproject
@@ -66,5 +61,4 @@ pyvenv.cfg
 
 /.phpunit.cache/storage/pail
 /.nova
-/mibs/custom
 /database/testing.sqlite

@@ -73,7 +73,6 @@ class AlertsController extends TableController
             'rule_id' => 'nullable|integer|min:1',
             'alert_id' => 'nullable|integer',
             'device_id' => 'nullable|integer',
-            'hostname' => 'nullable|string',
             'acknowledged' => 'nullable|integer|in:0,1',
             'fired' => 'nullable|integer|in:0,1',
             'unreachable' => 'nullable|integer|in:0,1',
@@ -120,8 +119,6 @@ class AlertsController extends TableController
             'rule_id' => fn (Builder $q, ?int $id) => $id > 0 ? $q->where('alert_faults.rule_id', $id) : null,
             'alert_id' => fn (Builder $q, ?int $id) => $id > 0 ? $q->where('alert_faults.id', $id) : null,
             'device_id' => fn (Builder $q, ?int $id) => $id > 0 ? $q->where('alert_faults.device_id', $id) : null,
-            // Telequill: Hostname filter on the alarms page
-            'hostname' => fn (Builder $q, ?string $hostname) => $hostname ? $q->whereHas('device', fn ($d) => $d->where('hostname', $hostname)->orWhere('sysName', $hostname)) : null,
 
             'acknowledged' => function (Builder $q, ?string $acknowledged): void {
                 if ($acknowledged !== null) {
@@ -258,8 +255,6 @@ class AlertsController extends TableController
             'details' => '<a class="fa-solid fa-plus incident-toggle" style="display:none" data-toggle="collapse" data-target="#' . $incidentId . '" data-parent="#alerts"></a>',
             'verbose_details' => $this->verboseDetailsButton($alertLogId),
             'hostname' => $this->renderHostname($model, $incidentId),
-            // Telequill: management IP of the device
-            'device_ip' => e((string) ($model->device ? ($model->device->overwrite_ip ?: (\LibreNMS\Util\IP::isValid($model->device->hostname) ? $model->device->hostname : $model->device->ip)) : '')),
             'location' => '<a href="' . e(route('devices', $locationId ? ['filter' => ['location_id' => ['eq' => $locationId]]] : [])) . '">' . e($location ?? 'N/A') . '</a>',
             'timestamp' => $model->timestamp ? Time::format($model->timestamp, 'compact') : 'N/A',
             'severity' => $this->severityIcon($model->rule?->severity, $state),

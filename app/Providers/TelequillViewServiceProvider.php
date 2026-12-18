@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Facades\LibrenmsConfig;
+use App\Services\TelequillAboutInfo;
+use App\Services\TelequillDefaults;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -55,6 +57,31 @@ class TelequillViewServiceProvider extends ServiceProvider
             }
 
             $factory->startPush('scripts', view('telequill.partials.alert-sound')->render());
+        });
+
+        // a dashboard without widgets starts with the Telequill overview instead of one placeholder
+        View::composer('overview.default', function (\Illuminate\View\View $view): void {
+            $widgets = $view->getData()['dash_config'] ?? null;
+            if (is_array($widgets) && count($widgets) === 1 && ($widgets[0]['user_widget_id'] ?? null) === 0 && ($widgets[0]['widget'] ?? null) === 'placeholder') {
+                $view->with('dash_config', TelequillDefaults::dashboardWidgets());
+            }
+        });
+
+        // About page: OS, container, Redis, Ansible, Composer and git details and the changelog
+        View::composer('about.index', function (\Illuminate\View\View $view): void {
+            $view->with(TelequillAboutInfo::data());
+        });
+
+        // network map popups show the port status grid
+        View::composer('device.popup', function (\Illuminate\View\View $view): void {
+            $view->with('showPorts', request()->routeIs('maps.*'));
+        });
+
+        // device tabs get the sub page of the URL (device/{device}/{tab}/{vars}), used by the configuration tab
+        View::composer('device.tabs.*', function (\Illuminate\View\View $view): void {
+            if (! array_key_exists('vars', $view->getData())) {
+                $view->with('vars', (string) request()->route('vars', ''));
+            }
         });
     }
 }

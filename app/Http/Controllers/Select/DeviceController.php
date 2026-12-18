@@ -43,10 +43,7 @@ class DeviceController extends SelectController
         return [
             'access' => 'nullable|in:normal,inverted',
             'user' => 'nullable|int',
-            // 'key' is upstream's name for this; 'field' is the name Telequill's own pages
-            // use (the base SelectController reserves 'id' to preload a specific record).
             'key' => 'nullable|in:device_id,hostname',
-            'field' => 'nullable|in:device_id,hostname',
             'exclude' => 'nullable|int',
         ];
     }
@@ -60,7 +57,7 @@ class DeviceController extends SelectController
     {
         $this->authorize('viewAny', Device::class);
 
-        $this->id = $request->input('key', $request->input('field', 'device_id'));
+        $this->id = $request->input('key', 'device_id');
         $user_id = $request->input('user');
 
         // list devices the user does not have access to
@@ -90,7 +87,7 @@ class DeviceController extends SelectController
         /** @var Device $model */
         return [
             'id' => $model->{$this->id},
-            'text' => $this->id === 'hostname' ? ($model->sysName ?: $model->hostname) : $model->display,
+            'text' => $model->display,
             'icon' => $model->icon,
         ];
     }

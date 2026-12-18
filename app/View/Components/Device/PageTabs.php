@@ -68,8 +68,6 @@ class PageTabs extends Component
         'netflow' => \App\Http\Controllers\Device\Tabs\NetflowController::class,
         'qos' => \App\Http\Controllers\Device\Tabs\QosController::class,
         'latency' => \App\Http\Controllers\Device\Tabs\LatencyController::class,
-        'configuration' => \App\Http\Controllers\Device\Tabs\ConfigurationController::class,
-        //'alphabridge' => \App\Http\Controllers\Device\Tabs\alphabridgeController::class,
         'nac' => \App\Http\Controllers\Device\Tabs\NacController::class,
         'notes' => \App\Http\Controllers\Device\Tabs\NotesController::class,
         'capture' => \App\Http\Controllers\Device\Tabs\CaptureController::class,

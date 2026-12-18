@@ -6,7 +6,6 @@ use App\Models\Traits\Filterable;
 use App\Observers\TransceiverObserver;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LibreNMS\Interfaces\Models\Keyable;
 
 #[ObservedBy([TransceiverObserver::class])]
@@ -51,13 +50,5 @@ class Transceiver extends PortRelatedModel implements Keyable
     public function getCompositeKey(): string
     {
         return (string) $this->index;
-    }
-
-    /**
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo<\App\Models\Device, $this>
-     */
-    public function device(): BelongsTo
-    {
-        return $this->belongsTo(Device::class, 'device_id', 'device_id');
     }
 }

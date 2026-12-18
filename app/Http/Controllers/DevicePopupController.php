@@ -49,8 +49,6 @@ class DevicePopupController
             'osText' => LibrenmsConfig::getOsSetting($device->os ?? '', 'text'),
             'href' => route('device.overview', ['device' => $device->device_id]),
             'graphs' => $this->buildGraphs($request, $device),
-            // Telequill: show the port status grid in network map popups
-            'showPorts' => $request->routeIs('maps.*'),
         ]);
     }
 

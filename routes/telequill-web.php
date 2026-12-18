@@ -15,8 +15,6 @@
 */
 
 use App\Http\Controllers\AlarmArchiveController;
-use App\Http\Controllers\AlertController;
-use App\Http\Controllers\AlertRuleController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\ChatBotController;
 use App\Http\Controllers\Device\Tabs\alphabridgeController;
@@ -29,6 +27,9 @@ use App\Http\Controllers\PortStatusAlertController;
 use App\Http\Controllers\SfpInventoryController;
 use App\Http\Controllers\SystemBulkUploadController;
 use App\Http\Controllers\Table;
+use App\Http\Controllers\Telequill\Table\EventlogController as TelequillEventlogController;
+use App\Http\Controllers\Telequill\AlertRuleController;
+use App\Http\Controllers\Telequill\AlertsApiController;
 use App\Http\Controllers\Telequill\LegacyPageController;
 use App\Http\Controllers\Telequill\NetMap3dController;
 use App\Http\Controllers\TemplatePushController;
@@ -224,15 +225,15 @@ Route::middleware(['auth'])->group(function (): void {
     Route::put('alert-rule/{alert_rule}/toggle-snmp', [AlertRuleController::class, 'toggleSnmp'])->name('alert-rule.toggle-snmp');
 
     Route::prefix('ajax')->group(function (): void {
-        Route::get('/alerts-api', [AlertController::class, 'getAlerts']);
+        Route::get('/alerts-api', [AlertsApiController::class, 'getAlerts']);
         Route::get('/port-status-alerts-api', [PortStatusAlertController::class, 'apiOpen']);
 
         Route::prefix('table')->group(function (): void {
-            Route::post('eventlog/forward', [Table\EventlogController::class, 'forward'])->name('ajax.eventlog.forward');
-            Route::post('eventlog/forward/test', [Table\EventlogController::class, 'testForward'])->name('ajax.eventlog.forward.test');
-            Route::post('eventlog/forward-snmptrap', [Table\EventlogController::class, 'forwardSnmpTrap'])->name('ajax.eventlog.forward-snmptrap');
-            Route::post('eventlog/forward-snmptrap/test', [Table\EventlogController::class, 'testForwardSnmpTrap'])->name('ajax.eventlog.forward-snmptrap.test');
-            Route::get('eventlog/export', [Table\EventlogController::class, 'export']);
+            Route::post('eventlog/forward', [TelequillEventlogController::class, 'forward'])->name('ajax.eventlog.forward');
+            Route::post('eventlog/forward/test', [TelequillEventlogController::class, 'testForward'])->name('ajax.eventlog.forward.test');
+            Route::post('eventlog/forward-snmptrap', [TelequillEventlogController::class, 'forwardSnmpTrap'])->name('ajax.eventlog.forward-snmptrap');
+            Route::post('eventlog/forward-snmptrap/test', [TelequillEventlogController::class, 'testForwardSnmpTrap'])->name('ajax.eventlog.forward-snmptrap.test');
+            Route::get('eventlog/export', [TelequillEventlogController::class, 'export']);
             Route::post('sfp-inventory', Table\SfpInventoryController::class)->name('table.sfp-inventory');
             Route::get('sfp-inventory/export', [Table\SfpInventoryController::class, 'export'])->name('table.sfp-inventory.export');
             Route::post('port-statistics', Table\PortStatisticsController::class);

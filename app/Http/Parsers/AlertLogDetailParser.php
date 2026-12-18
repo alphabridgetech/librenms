@@ -38,7 +38,7 @@ class AlertLogDetailParser
             }
 
             $sections[] = [
-                'title' => 'Changes',
+                'title' => 'Modifications',
                 'items' => $items,
             ];
         }
@@ -51,7 +51,7 @@ class AlertLogDetailParser
 
         $section = ['items' => $items];
         if (isset($alert_details['diff'])) {
-            $section = ['title' => 'All currently down items'] + $section;
+            $section = ['title' => 'All current items'] + $section;
         }
         $sections[] = $section;
 

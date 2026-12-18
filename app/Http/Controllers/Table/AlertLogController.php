@@ -210,8 +210,6 @@ class AlertLogController extends TableController
             'details' => '<a class="fa fa-plus incident-toggle" style="display:none" data-toggle="collapse" data-target="#' . $incidentId . '" data-parent="#alerts"></a>',
             'verbose_details' => "<button type='button' class='btn btn-alert-details verbose-alert-details' style='display:none' aria-label='Details' id='alert-details' data-alert_log_id='$model->id'><i class='fa-solid fa-circle-info'></i></button>",
             'hostname' => '<div class="incident">' . Url::modernDeviceLink($model->device) . '<div id="' . $incidentId . '" class="collapse">' . $fault_detail . '</div></div>',
-            // Telequill: management IP of the device
-            'device_ip' => e((string) ($model->device ? ($model->device->overwrite_ip ?: (\LibreNMS\Util\IP::isValid($model->device->hostname) ? $model->device->hostname : $model->device->ip)) : '')),
             'alert_rule' => $alert_rule,
             'status' => $status,
             'severity' => $model->rule?->severity,

@@ -141,10 +141,6 @@ class EditTabs extends Component
             'text' => __('Custom OID'),
             'link' => route('device.edit.customoids', $this->device->device_id),
         ];
-        $this->tabs['mibsupload'] = [
-            'text' => __('MibsUpload'),
-            'link' => url('/device/device=' . $this->device->device_id . '/tab=edit/section=mibsupload/'),
-        ];
     }
 
     /**

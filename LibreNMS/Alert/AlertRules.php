@@ -40,8 +40,6 @@ use App\Models\AlertRule;
 use App\Models\Device;
 use App\Models\Eventlog;
 use Carbon\Carbon;
-use Illuminate\Contracts\Cache\LockTimeoutException;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use LibreNMS\Alerting\QueryBuilderParser;
@@ -90,21 +88,11 @@ readonly class AlertRules
             return false;
         }
 
-        // Telequill: the trap handler and the poller can check the same device at the same time,
-        // run them one after the other so a state change isn't recorded and forwarded twice
-        try {
-            return Cache::lock('alert-rules-device-' . $this->device->device_id, 60)->block(30, function () {
-                foreach (AlertRule::enabled()->forDevice($this->device)->get() as $rule) {
-                    $this->processRule($rule);
-                }
-
-                return true;
-            });
-        } catch (LockTimeoutException) {
-            Log::warning("Alert rules for device {$this->device->device_id} are still being checked by another process, skipping");
-
-            return false;
+        foreach (AlertRule::enabled()->forDevice($this->device)->get() as $rule) {
+            $this->processRule($rule);
         }
+
+        return true;
     }
 
     /**
@@ -188,7 +176,6 @@ readonly class AlertRules
                 if ((int) $fault->state === AlertState::RECOVERED) {
                     // Still open waiting for a recovery notification, but the entity is faulting again.
                     $this->recordFaultTransition($fault, AlertState::ACTIVE, $now);
-                    $this->forwardFault($rule, $fault, AlertState::ACTIVE);
                     $added++;
                     Log::info(PHP_EOL . 'Status: %rALERT%n', ['color' => true]);
                 } else {
@@ -206,7 +193,6 @@ readonly class AlertRules
                 $fault->severity = $rule->severity;
                 $fault->details = $details;
                 $this->recordFaultTransition($fault, AlertState::ACTIVE, $now);
-                $this->forwardFault($rule, $fault, AlertState::ACTIVE);
                 $added++;
                 Log::info(PHP_EOL . 'Status: %rALERT%n', ['color' => true]);
             }
@@ -217,7 +203,6 @@ readonly class AlertRules
                 continue;
             }
             $this->recordFaultTransition($fault, AlertState::RECOVERED, $now);
-            $this->forwardFault($rule, $fault, AlertState::RECOVERED);
             $removed++;
             Log::info(PHP_EOL . 'Status: %gOK%n', ['color' => true]);
         }
@@ -247,35 +232,6 @@ readonly class AlertRules
         }
 
         $this->syncAlertState($rule, logStateChange: true, entitiesReplaced: $added > 0 && $removed > 0);
-    }
-
-    /**
-     * Telequill: forward a fault state change through the SNMP forwarding transport - one trap per
-     * faulting entity, ACTIVE when it opens and RECOVERED when it clears (the fault keeps the rows
-     * from its last poll, so a recovery carries the ports that were down). Port changes are also
-     * written to the event log.
-     */
-    private function forwardFault(AlertRule $rule, AlertFault $fault, int $state): void
-    {
-        $faults = (array) ($fault->details['rule'] ?? []);
-
-        foreach ($faults as $row) {
-            if (isset($row['port_id'])) {
-                $portName = $row['ifName'] ?? $row['ifDescr'] ?? 'unknown';
-                $state === AlertState::RECOVERED
-                    ? Eventlog::log("Port recovered: $portName (Alert: $rule->name)", $this->device, 'alert', Severity::Ok)
-                    : Eventlog::log("Port went down: $portName (Alert: $rule->name)", $this->device, 'alert', Severity::Warning);
-            }
-        }
-
-        (new Transport\Snmpforwarding())->deliverAlert([
-            'device_id' => $this->device->device_id,
-            'rule_id' => $rule->id,
-            'name' => $rule->name,
-            'state' => $state,
-            'severity' => $rule->severity ?? 'critical',
-            'faults' => $faults,
-        ]);
     }
 
     /**

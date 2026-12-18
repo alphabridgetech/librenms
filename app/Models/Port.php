@@ -110,7 +110,6 @@ class Port extends DeviceRelatedModel
             $port->pseudowires()->delete();
             $port->statistics()->delete();
             $port->stp()->delete();
-            $port->transceivers()->delete();
             $port->vlans()->delete();
             $port->links()->delete();
             $port->remoteLinks()->delete();
@@ -123,12 +122,6 @@ class Port extends DeviceRelatedModel
 
             \Rrd::purge($port->device?->hostname, \Rrd::portName($port->port_id)); // purge all port rrd files
         });
-    }
-
-    //added by kunal verma for getting all ports 
-    public function devicename()
-    {
-        return $this->belongsTo(Device::class, 'device_id', 'device_id');
     }
 
     // ---- Helper Functions ----

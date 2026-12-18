@@ -34,7 +34,6 @@ class DeviceController
             'device' => $device,
             'device_id' => $device->device_id,
             'data' => $tab_controller->data($device, $request),
-            'vars' => $request->route('vars', ''), // Telequill: configuration tab sub page
             'current_tab' => $current_tab,
             'request' => $request,
         ]);

@@ -43,7 +43,7 @@ return [
         'retry' => 'Retry',
         'settings' => 'Additional Settings',
         'success' => 'Install Complete',
-        'thanks' => 'Thank you for setting up Telequill.',
+        'thanks' => 'Thank you for setting up LibreNMS.',
         'title' => 'Finish Install',
         'validate_button' => 'Validate Install',
     ],
@@ -63,7 +63,7 @@ return [
         'migrate' => 'Build Database',
         'user' => 'Create User',
     ],
-    'title' => 'Telequill Install',
+    'title' => 'LibreNMS Install',
     'user' => [
         'button' => 'Add User',
         'created' => 'User Created',

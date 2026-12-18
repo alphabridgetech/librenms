@@ -38,8 +38,6 @@ class UpdateDeviceRequest extends FormRequest
             'disable_notify' => 'nullable|boolean',
             'ignore' => 'nullable|boolean',
             'ignore_status' => 'nullable|boolean',
-            'ssh_user' => 'nullable|string',
-            'ssh_pass' => 'nullable|string',
             ...$this->withoutSnmp() ? [
                 'sysName' => 'nullable|string|max:128',
                 'hardware' => 'nullable|string|max:255',
