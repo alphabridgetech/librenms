@@ -23,10 +23,5 @@ if (Debug::set(isset($options['d']))) {
 
 $text = stream_get_contents(STDIN);
 
-$trap = new \LibreNMS\Snmptrap\Trap($text);
-
-// Real-time SNMP Trap Forwarding
-\LibreNMS\Snmptrap\Forwarder::forward($trap);
-
 // create handle and send it this trap
-\LibreNMS\Snmptrap\Dispatcher::handle($trap);
+\LibreNMS\Snmptrap\Dispatcher::handle(new \LibreNMS\Snmptrap\Trap($text));

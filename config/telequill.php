@@ -9,6 +9,22 @@
  * This file is Telequill's own, so pulling LibreNMS never touches it.
  */
 
+/*
+ * Register Telequill's service provider (App\Providers\TelequillServiceProvider, which plugs in
+ * everything else) from here, so LibreNMS' bootstrap/providers.php stays untouched.
+ * Laravel reads the config files before it registers providers, and `php artisan config:cache`
+ * keeps the resulting provider list, so this works with and without a config cache.
+ */
+if (Illuminate\Container\Container::getInstance()->bound('config')) {
+    $telequillAppConfig = Illuminate\Container\Container::getInstance()->make('config');
+    $telequillProviders = $telequillAppConfig->get('app.providers') ?? Illuminate\Support\ServiceProvider::defaultProviders()->toArray();
+    if (! in_array(App\Providers\TelequillServiceProvider::class, $telequillProviders, true)) {
+        $telequillProviders[] = App\Providers\TelequillServiceProvider::class;
+        $telequillAppConfig->set('app.providers', $telequillProviders);
+    }
+    unset($telequillAppConfig, $telequillProviders);
+}
+
 return [
     /*
      * Where the app reaches its own web server from the server side (chatbot API calls).

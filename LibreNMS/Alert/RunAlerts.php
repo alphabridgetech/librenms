@@ -163,17 +163,7 @@ class RunAlerts
         $template = $tpl->getTemplate($obj);
 
         if ($alert['state'] >= AlertState::ACTIVE) {
-            // Telequill: on a Worse/Better/Changed transition that carries a diff, only the newly
-            // added or newly resolved entries belong in this notification. (The title, including the
-            // worsened/improved/changed suffix, is built by Template::getTitle().)
-            $incidents = $extra['rule'] ?? [];
-            if (! empty($extra['diff']['added'])) {
-                $incidents = $extra['diff']['added'];
-            } elseif (! empty($extra['diff']['resolved'])) {
-                $incidents = $extra['diff']['resolved'];
-            }
-
-            foreach ($incidents as $incident) {
+            foreach ($extra['rule'] ?? [] as $incident) {
                 if (! is_array($incident)) {
                     continue;
                 }
@@ -186,16 +176,6 @@ class RunAlerts
                     }
                 }
             }
-
-            // Telequill: full "everything currently down" list, for templates that
-            // deliberately want the complete picture rather than just what
-            // changed in this notification.
-            $j = 0;
-            foreach ($extra['rule'] ?? [] as $incident) {
-                $j++;
-                $obj['faults_all'][$j] = $incident;
-            }
-
             $obj['elapsed'] = Time::formatInterval(time() - strtotime((string) $alert['time_logged']), true) ?: 'none';
             if (! empty($extra['diff'])) {
                 $obj['diff'] = $extra['diff'];

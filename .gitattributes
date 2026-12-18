@@ -1,0 +1,19 @@
+# Telequill: pulling LibreNMS must never stop on a conflict.
+
+# .gitignore: keep the lines of both sides (Telequill adds the licence key files)
+.gitignore merge=union
+
+# Telequill branding images and fonts: when both Telequill and LibreNMS changed the same file,
+# keep Telequill's (only LibreNMS changed it: LibreNMS' version is taken as usual).
+# Needs the driver in the repository config, once per clone:
+#   git config merge.telequill-ours.driver true
+html/**/*.png merge=telequill-ours
+html/**/*.svg merge=telequill-ours
+html/**/*.ico merge=telequill-ours
+html/**/*.gif merge=telequill-ours
+html/**/*.jpg merge=telequill-ours
+html/**/*.cur merge=telequill-ours
+html/**/*.woff merge=telequill-ours
+html/**/*.woff2 merge=telequill-ours
+html/**/*.ttf merge=telequill-ours
+html/**/*.eot merge=telequill-ours

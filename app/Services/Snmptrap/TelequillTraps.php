@@ -7,12 +7,14 @@ use App\Models\Device;
 use App\Services\TelequillAlertLock;
 use LibreNMS\Alert\AlertRules;
 use LibreNMS\Interfaces\SnmptrapHandler;
+use LibreNMS\Snmptrap\Forwarder;
 use LibreNMS\Snmptrap\Handlers\Fallback;
 use LibreNMS\Snmptrap\Trap;
 
 /**
- * Telequill trap handling around the LibreNMS handlers: drops switch login traps,
- * always checks the alert rules and polls the device right away.
+ * Telequill trap handling around the LibreNMS handlers: forwards every trap
+ * (snmptrap_forward_host), drops switch login traps, always checks the alert rules
+ * and polls the device right away.
  */
 class TelequillTraps
 {
@@ -38,6 +40,7 @@ class TelequillTraps
 
     public static function handle(SnmptrapHandler $handler, Device $device, Trap $trap, bool $fallback): void
     {
+        Forwarder::forward($trap);
         $handler->handle($device, $trap);
 
         // LibreNMS checks the alert rules after the handler; hold the device until then
@@ -49,6 +52,24 @@ class TelequillTraps
         }
 
         self::pollInBackground($device);
+    }
+
+    /**
+     * Traps LibreNMS stops at before picking a handler (unknown device, snmptrapd without MIBs)
+     * are still forwarded: LibreNMS logs them, with the raw trap, using these messages.
+     */
+    public static function forwardUnhandled(string $message, array $context): void
+    {
+        $raw = null;
+        if ($message === 'Could not find device for trap') {
+            $raw = $context['trap_text'] ?? null;
+        } elseif (str_starts_with($message, 'Misconfigured MIBS or MIBDIRS for snmptrapd') && str_contains($message, ' : ')) {
+            $raw = substr($message, strpos($message, ' : ') + 3);
+        }
+
+        if (is_string($raw) && $raw !== '') {
+            Forwarder::forward(new Trap($raw));
+        }
     }
 
     private static function pollInBackground(Device $device): void

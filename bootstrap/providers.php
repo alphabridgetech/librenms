@@ -5,7 +5,6 @@ declare(strict_types=1);
 return [
     App\Providers\ConfigServiceProvider::class,
     App\Providers\AppServiceProvider::class,
-    App\Providers\TelequillServiceProvider::class,
     App\Providers\CliServiceProvider::class,
     App\Providers\ComposerServiceProvider::class,
     App\Providers\DatastoreServiceProvider::class,

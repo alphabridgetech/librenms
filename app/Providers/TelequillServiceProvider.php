@@ -28,7 +28,9 @@ use App\View\Components\Device\TelequillEditTabs;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Arr;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use LibreNMS\Interfaces\SnmptrapHandler;
@@ -43,14 +45,15 @@ use LibreNMS\Interfaces\SnmptrapHandler;
  *  - web helpers:          includes/html/telequill_functions.inc.php
  *  - middleware:           'license', 'ajax.redirect', the licence gate on web pages and no
  *                          site style saving before login
- *  - LibreNMS classes:     Telequill subclasses (CLASSES) that the container hands out instead
+ *  - LibreNMS classes:     Telequill subclasses (CLASSES) that the container hands out instead,
+ *                          or a Telequill copy of the whole file (OVERRIDE_FILES)
  *  - models:               extra relations and cleanup on delete
  *  - alerts:               fault changes forwarded as SNMP traps (TelequillAlertForwarder),
  *                          one alert rule check per device at a time (TelequillAlertLock)
  *  - SNMP traps:           TelequillTraps around the LibreNMS trap handlers
  *  - the other Telequill providers (theme/views, licence, network scan schedule)
  *
- * The only line LibreNMS' files need is this provider in bootstrap/providers.php.
+ * LibreNMS' files need nothing: config/telequill.php adds this provider to app.providers.
  */
 class TelequillServiceProvider extends ServiceProvider
 {
@@ -75,14 +78,33 @@ class TelequillServiceProvider extends ServiceProvider
         RunAlertRulesAction::class => TelequillRunAlertRulesAction::class,
     ];
 
+    /**
+     * LibreNMS classes replaced by a Telequill copy of the whole file (no hook to change them).
+     * Telequill's loader runs before Composer's, so these files are used instead.
+     *
+     * @var array<class-string, string>
+     */
+    private const OVERRIDE_FILES = [
+        \LibreNMS\Alert\RunAlerts::class => 'resources/telequill-overrides/LibreNMS/Alert/RunAlerts.php',
+    ];
+
     public function register(): void
     {
+        spl_autoload_register(function (string $class): void {
+            if (isset(self::OVERRIDE_FILES[$class])) {
+                require base_path(self::OVERRIDE_FILES[$class]);
+            }
+        }, true, true);
+
         foreach (self::CLASSES as $librenmsClass => $telequillClass) {
             $this->app->bind($librenmsClass, $telequillClass);
         }
 
-        // Telequill settings definitions on top of LibreNMS' (config is created lazily, on first use)
-        $this->app->singleton('librenms-config', fn (): TelequillConfigRepository => new TelequillConfigRepository);
+        // Telequill settings definitions on top of LibreNMS' (config is created lazily, on first use).
+        // Bound once every provider is registered, so it replaces LibreNMS' ConfigServiceProvider binding.
+        $this->app->registered(function (): void {
+            $this->app->singleton('librenms-config', fn (): TelequillConfigRepository => new TelequillConfigRepository);
+        });
 
         $this->app->register(TelequillViewServiceProvider::class);
         $this->app->register(LicenceServiceProvider::class);
@@ -167,6 +189,10 @@ class TelequillServiceProvider extends ServiceProvider
         }
 
         $this->app->bind(SnmptrapHandler::class, fn ($app, array $options) => TelequillTraps::handlerFor($librenmsHandler($app, $options), (string) reset($options)));
+
+        if ($this->app->runningInConsole()) {
+            Event::listen(MessageLogged::class, fn (MessageLogged $log) => TelequillTraps::forwardUnhandled((string) $log->message, $log->context));
+        }
     }
 
     /**

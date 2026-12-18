@@ -559,7 +559,7 @@ class Device extends BaseModel
 
     public function setSysNameAttribute(?string $sysName): void
     {
-        $this->attributes['sysName'] = $sysName === null ? null : str_replace("\n", '', trim($sysName));
+        $this->attributes['sysName'] = $sysName === null ? null : str_replace("\n", '', strtolower(trim($sysName)));
     }
 
     // ---- Query scopes ----
