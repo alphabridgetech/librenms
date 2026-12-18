@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Api\Controllers\TelequillLegacyApiController;
 use App\Http\Middleware\AjaxRedirectToJson;
 use App\Http\Middleware\CheckLicense;
+use App\Http\Middleware\TelequillGuestSiteStyle;
 use App\Http\Middleware\TelequillLicenseGate;
 use App\Services\TelequillConfigRepository;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
@@ -18,7 +20,10 @@ use Illuminate\Support\ServiceProvider;
  *  - settings definitions: resources/definitions/telequill_config_definitions.json
  *  - settings labels:      lang/en/telequill_settings.php
  *  - routes:               routes/telequill-web.php, telequill-api.php, telequill-console.php
- *  - middleware:           'license', 'ajax.redirect' and the licence gate on web pages
+ *  - API v0 functions:     includes/html/telequill_api_functions.inc.php (TelequillLegacyApiController)
+ *  - web helpers:          includes/html/telequill_functions.inc.php
+ *  - middleware:           'license', 'ajax.redirect', the licence gate on web pages and no
+ *                          site style saving before login
  *  - the other Telequill providers (theme/views, licence, network scan schedule)
  *
  * The only line LibreNMS' files need is this provider in bootstrap/providers.php.
@@ -40,6 +45,9 @@ class TelequillServiceProvider extends ServiceProvider
         $router->aliasMiddleware('license', CheckLicense::class);
         $router->aliasMiddleware('ajax.redirect', AjaxRedirectToJson::class);
         $router->pushMiddlewareToGroup('web', TelequillLicenseGate::class);
+        $router->pushMiddlewareToGroup('web', TelequillGuestSiteStyle::class);
+
+        require_once base_path('includes/html/telequill_functions.inc.php');
 
         $this->loadSettingsLabels();
         $this->loadRoutes();
@@ -61,6 +69,16 @@ class TelequillServiceProvider extends ServiceProvider
 
         Route::middleware('web')->group(base_path('routes/telequill-web.php'));
         Route::middleware('api')->prefix('api')->group(base_path('routes/telequill-api.php'));
+
+        // after LibreNMS' routes are loaded: send some API v0 routes to Telequill's version of the function
+        $this->app->booted(function (): void {
+            $routes = Route::getRoutes();
+            $routes->refreshNameLookups(); // names given with ->name() are only indexed by Laravel later
+            foreach (TelequillLegacyApiController::OVERRIDES as $name) {
+                $routes->getByName($name)?->uses([TelequillLegacyApiController::class, $name]);
+            }
+            $routes->refreshActionLookups();
+        });
     }
 
     /**

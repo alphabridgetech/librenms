@@ -40,5 +40,21 @@ class TelequillViewServiceProvider extends ServiceProvider
             $others[] = 'css/telequill-theme.css?v=' . filemtime($file);
             LibrenmsConfig::set('webui.custom_css', $others);
         });
+
+        // Telequill additions to LibreNMS' page layout, pushed onto its stacks instead of editing it:
+        // Telequill favicons and the alert sound.
+        View::composer('layouts.librenmsv1', function (\Illuminate\View\View $view): void {
+            $factory = $view->getFactory();
+
+            if (! LibrenmsConfig::get('favicon')) {
+                $factory->startPush('styles', implode("\n", [
+                    '<link rel="icon" type="image/png" href="' . e(asset('images/abfavicon-32x32.png')) . '" sizes="32x32">',
+                    '<link rel="icon" type="image/png" href="' . e(asset('images/abfavicon-16x16.png')) . '" sizes="16x16">',
+                    '<link rel="shortcut icon" href="' . e(asset('images/abfavicon.ico')) . '">',
+                ]) . "\n");
+            }
+
+            $factory->startPush('scripts', view('telequill.partials.alert-sound')->render());
+        });
     }
 }

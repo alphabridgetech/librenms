@@ -715,9 +715,7 @@ function applySiteStyle(newStyle) {
 
     if (window.siteStyle !== newStyle) {
         window.siteStyle = newStyle;
-        if (window.isAuthenticated) {
-            $.post(siteStyleUrl, { style: newStyle });
-        }
+        $.post(siteStyleUrl, { style: newStyle });
         document.querySelectorAll('img.graph-image').forEach(img => {
             img.src = img.src.replace(/&style=\w+/g, '') + '&style=' + newStyle;
         });

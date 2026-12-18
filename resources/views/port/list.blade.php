@@ -14,15 +14,8 @@
             <th data-column-id="ifMtu" data-visible="false">MTU</th>
             <th data-column-id="ifInOctets_rate" data-searchable="false" data-css-class="green" data-converter="human-bps">In</th>
             <th data-column-id="ifOutOctets_rate" data-searchable="false" data-css-class="blue" data-converter="human-bps">Out</th>
-            {{-- Telequill: unicast packet counters --}}
-            <th data-column-id="ifInUcastPkts" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="green">Unicast Packets In Total</th>
-            <th data-column-id="ifInUcastPkts_prev" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="green">Unicast Packets In Previous</th>
-            <th data-column-id="ifInUcastPkts_delta" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="green">Unicast Packets In Change</th>
-            <th data-column-id="ifInUcastPkts_rate" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="green" data-converter="human-pps">Unicast Packets In Rate</th>
-            <th data-column-id="ifOutUcastPkts" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="blue">Unicast Packets Out Total</th>
-            <th data-column-id="ifOutUcastPkts_prev" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="blue">Unicast Packets Out Previous</th>
-            <th data-column-id="ifOutUcastPkts_delta" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="blue">Unicast Packets Out Change</th>
-            <th data-column-id="ifOutUcastPkts_rate" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="blue" data-converter="human-pps">Unicast Packets Out Rate</th>
+            <th data-column-id="ifInUcastPkts_rate" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="green" data-converter="human-pps">Packets In</th>
+            <th data-column-id="ifOutUcastPkts_rate" data-searchable="false" data-visible="{{ $show_detail }}" data-css-class="blue" data-converter="human-pps">Packets Out</th>
             <th data-column-id="ifInErrors_delta" data-searchable="false" data-visible="{{ $show_errors }}" data-css-class="red">Errors In Rate</th>
             <th data-column-id="ifOutErrors_delta" data-searchable="false" data-visible="{{ $show_errors }}" data-css-class="red">Errors Out Rate</th>
             <th data-column-id="ifInErrors" data-searchable="false" data-visible="{{ $show_errors }}" data-css-class="red">Errors In</th>

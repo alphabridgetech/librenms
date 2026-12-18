@@ -5,7 +5,7 @@
             <tr>
                 <th data-column-id="datetime" data-order="desc">{{ __('Timestamp') }}</th>
                 <th data-column-id="type">{{ __('Type') }}</th>
-                <th data-column-id="device_id">{{ __('Hostnames') }}</th>
+                <th data-column-id="device_id">{{ __('Hostname') }}</th>
                 <th data-column-id="message">{{ __('Message') }}</th>
                 <th data-column-id="username">{{ __('User') }}</th>
             </tr>
@@ -32,19 +32,12 @@
             url: "{{ route('table.eventlog') }}"
         });
 
-        // Telequill: auto refresh every 5 seconds
-        var refreshTimer = setInterval(function () {
-            grid.bootgrid('reload');
-        }, 5000);
-
         $('#eventlog_container-{{ $id }}').on('refresh', function (event) {
             grid.bootgrid('reload');
         });
         $('#eventlog_container-{{ $id }}').on('destroy', function (event) {
-            clearInterval(refreshTimer);
             grid.bootgrid('destroy');
             delete grid;
         });
     });
-
 </script>

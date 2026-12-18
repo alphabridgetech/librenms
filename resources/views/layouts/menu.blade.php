@@ -1,7 +1,7 @@
 <nav class="navbar navbar-default {{ $navbar }} navbar-sticky-top" role="navigation">
         <div class="navbar-header">
             <a class="navbar-brand" href="{{ route('home') }}">
-                <x-logo responsive="lg" :image="asset((string) \App\Facades\LibrenmsConfig::get('title_image', 'images/telequill_loginpage.svg'))" class="tw:h-full tw:max-w-[170px]" />
+                <x-logo responsive="lg" class="tw:h-full tw:max-w-[170px]" />
             </a>
             <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#navHeaderCollapse">
                 <span class="sr-only">{{ __('Toggle navigation') }}</span>
@@ -97,8 +97,8 @@
                             </ul>
                         </li>
                         <li role="presentation" class="divider"></li>
-                        <!-- <li><a href="{{ url('eventlog') }}"><i class="fa fa-bookmark fa-fw fa-lg"
-                                                               aria-hidden="true"></i> {{ __('Eventlog') }}</a></li> -->
+                        <li><a href="{{ route('eventlog') }}"><i class="fa fa-bookmark fa-fw fa-lg"
+                                                               aria-hidden="true"></i> {{ __('Eventlog') }}</a></li>
                         @config('enable_syslog')
                         <li><a href="{{ route('syslog') }}"><i class="fa fa-clone fa-fw fa-lg"
                                                              aria-hidden="true"></i> {{ __('syslog.title') }}</a></li>
@@ -110,8 +110,6 @@
 
                         <li><a href="{{ route('inventory') }}"><i class="fa fa-cube fa-fw fa-lg"
                                                                 aria-hidden="true"></i> {{ __('Inventory') }}</a></li>
-                        <li><a href="{{ route('sfp-inventory') }}"><i class="fa fa-cube fa-fw fa-lg"
-                                                                aria-hidden="true"></i> {{ __('SFP Inventory') }}</a></li>
                         @if($has_packages)
                             <li><a href="{{ route('packages.index') }}"><i class="fa fa-archive fa-fw fa-lg"
                                                                           aria-hidden="true"></i> {{ __('Packages') }}
@@ -194,12 +192,6 @@
                         @can('device.create')
                         <li><a href="{{ route('device.add') }}"><i class="fa fa-plus fa-fw fa-lg"
                                                               aria-hidden="true"></i> {{ __('Add Device') }}</a></li>
-                        <li><a href="{{ route('addhost.ip') }}"><i class="fa fa-plus fa-fw fa-lg "
-                                                              aria-hidden="true"></i> {{ __('Push Configuration') }}</a></li>
-                        <li><a href="{{ route('addhost.template') }}"><i class="fa fa-file-code-o fa-fw fa-lg "
-                                                              aria-hidden="true"></i> {{ __('Template Push Configuration') }}</a></li>
-                        <li><a href="{{ url('addbulkhost') }}"><i class="fa fa-plus fa-fw fa-lg"
-                                                              aria-hidden="true"></i> {{ __('Add Bulk Devices') }}</a></li>
                         @endcan
                         @can('device.delete')
                         <li><a href="{{ route('device.delete') }}"><i class="fa fa-trash fa-fw fa-lg"
@@ -602,45 +594,15 @@
                         </ul>
                     </li>
                 @endif
-
-{{--chatbot--}}
-
-<li>
-    <a href="{{ url('chatbot') }}">
-        <i class="fa fa-message fa-fw fa-lg fa-nav-icons" aria-hidden="true"></i> 
-        <span class="tw:md:hidden tw:lg:inline-block">{{ __('Chatbot') }}</span>
-    </a>
-</li>
-
-{{-- Backup --}}
-<li>
-    <a href="{{ url('backup') }}">
-        <i class="fa fa-database fa-fw fa-lg fa-nav-icons" aria-hidden="true"></i> 
-        <span class="tw:md:hidden tw:lg:inline-block">{{ __('Backup') }}</span>
-    </a>
-</li>
-
-{{-- Test Runner (Jenkins) --}}
-@admin
-<li>
-    <a href="{{ route('jenkins.index') }}">
-        <i class="fa fa-flask fa-fw fa-lg fa-nav-icons" aria-hidden="true"></i>
-        <span class="tw:md:hidden tw:lg:inline-block">{{ __('Tests') }}</span>
-    </a>
-</li>
-@endadmin
-
 {{-- Alerts --}}
                 <li class="dropdown">
                     <a href="#" class="dropdown-toggle" data-hover="dropdown" data-toggle="dropdown">
                         <i class="fa fa-exclamation-circle text-{{ $alert_menu_class }} fa-fw fa-lg" aria-hidden="true"></i> {{ __('Alerts') }}
                     </a>
                     <ul class="dropdown-menu">
-                        <li><a href="{{ url('eventlog') }}"><i class="fa-solid fa-anchor-circle-exclamation"
-                                                             aria-hidden="true"></i> {{ __('Event Log') }}</a></li>
                         @can('viewAny', \App\Models\Alert::class)
                         <li><a href="{{ route('faults') }}"><i class="fa fa-bell fa-fw fa-lg"
-                                                             aria-hidden="true"></i> {{ __('Current Alarm') }}</a></li>
+                                                             aria-hidden="true"></i> {{ __('Faults') }}</a></li>
                         @endcan
                         @can('viewAny', \App\Models\AlertLog::class)
                         <li><a href="{{ route('alert-log') }}"><i class="fa fa-file-text fa-fw fa-lg"
@@ -648,8 +610,6 @@
                         <li><a href="{{ route('alert-stats') }}"><i class="fa fa-bar-chart fa-fw fa-lg"
                                                                       aria-hidden="true"></i> {{ __('Statistics') }}</a></li>
                         @endcan
-                        <li><a href="{{ route('alerts.archive.index') }}"><i class="fa fa-archive fa-fw fa-lg"
-                                                                aria-hidden="true"></i> {{ __('Alarm History Archive') }}</a></li>
                         @if($show_alert_divider)
                         <li role="presentation" class="divider"></li>
                         @endif
@@ -678,14 +638,6 @@
                         @endcan
                     </ul>
                 </li>
-
-               <li>
-<a id="soundToggle">
-<span class="tw:md:hidden tw:lg:inline-block">{{ __('🔊 ON') }}</span>
-</a>
-</li>        
-
-
                 @includeIf('menu.custom')
             </ul>
 
@@ -772,8 +724,6 @@
                                                                aria-hidden="true"></i> {{ __('Global Settings') }}</a></li>
                         <li><a href="{{ route('validate') }}"><i class="fa fa-check-circle fa-fw fa-lg"
                                                                aria-hidden="true"></i> {{ __('Validate Config') }}</a></li>
-                        <li><a href="{{ route('mibs.index') }}"><i class="fa fa-upload fa-fw fa-lg" aria-hidden="true"></i> {{ __('MIbs Upload') }}</a>
-                        <li><a href="{{ route('syssoftbulk.index') }}"><i class="fa fa-upload fa-fw fa-lg" aria-hidden="true"></i> {{ __('Software Bulk Upload') }}</a>
                         @endcanany
                         @can('viewAny', \App\Models\User::class)
                         <li role="presentation" class="divider"></li>
@@ -827,9 +777,13 @@
                                 <li><a href="{{ route('api-access.index') }}"><i class="fa fa-cog fa-fw fa-lg"
                                                                          aria-hidden="true"></i> {{ __('API Tokens') }}
                                     </a></li>
-                                <!-- <li><a href="https://docs.librenms.org/API/" target="_blank" rel="noopener"><i
-                                            class="fa fa-book fa-fw fa-lg" aria-hidden="true"></i> {{ __('API Docs') }}</a>
-                                </li> -->
+                                <li><a href="https://docs.librenms.org/API/" target="_blank" rel="noopener"><i
+                                            class="fa fa-book fa-fw fa-lg" aria-hidden="true"></i> {{ __('API v0 Docs') }}</a>
+                                </li>
+                                @config('api.v1.enabled')
+                                    <li><a href="{{ route('api-docs.v1.index') }}"><i class="fa fa-book fa-fw fa-lg"
+                                                aria-hidden="true"></i> {{ __('API v1 Reference') }}</a></li>
+                                @endconfig
                             </ul>
                         </li>
                         @endcan
@@ -844,11 +798,6 @@
                         <li role="presentation" class="divider" id="countdown_timer_divider" style="display: none"></li>
                         <li><a href="{{ route('about') }}"><i class="fa-solid fa-circle-info fa-fw fa-lg"
                                                             aria-hidden="true"></i> {{ __('About :project_name', ['project_name' => $project_name]) }}
-                            </a></li>
-
-                        <li role="presentation" class="divider" id="countdown_timer_divider" style="display: none"></li>
-                        <li><a href="{{ url('/license') }}"><i class="fa-solid fa-circle-info fa-fw fa-lg"
-                                                            aria-hidden="true"></i> {{ __(' license :project_name', ['project_name' => $project_name]) }}
                             </a></li>
                     </ul>
                 </li>

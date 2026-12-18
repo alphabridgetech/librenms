@@ -25,27 +25,6 @@
         </span>
     </div>
     </x-slot>
-    {{-- Telequill: port status grid (network map popups only) --}}
-    @if(! empty($showPorts) && $device->ports->count())
-        <div class="tw:px-3 tw:pt-2">
-            <div class="tw:border-b tw:font-semibold mb-2">{{ __('Ports') }}</div>
-            <div class="tw:flex tw:flex-wrap" style="width: 600px; margin-top: 7px;">
-                @foreach($device->ports as $port)
-                    @php
-                        $shortName = preg_replace(['/GigabitEthernet/', '/FastEthernet/', '/TenGigabitEthernet/', '/Ethernet/'], ['g', 'f', 'tg', 'e'], (string) $port->ifName);
-                    @endphp
-                    <div class="tw:flex tw:flex-col tw:items-center tw:mx-1 tw:my-1">
-                        <div style="font-size:9px; line-height:1; margin-bottom:2px;">{{ $shortName }}</div>
-                        <div class="border rounded"
-                             style="width:40px;height:40px;font-size:7px;line-height:1;padding:2px;text-transform:lowercase;overflow:hidden;margin:5px;
-                                    @if($port->ifOperStatus == 'up') background-color:#91D250;color:white; @else background-color:#A5A5A5;color:white; @endif"
-                             title="{{ $port->ifDescr }}">
-                        </div>
-                    </div>
-                @endforeach
-            </div>
-        </div>
-    @endif
     <div>
         @forelse($graphs as $graph)
             <x-graph-row :device="$device->device_id" :type="$graph['type']" :title="$graph['title']" :graphs="$graph['graphs']" :absolute-size="1" />

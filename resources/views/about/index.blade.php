@@ -4,42 +4,16 @@
 
 @section('content')
 <div class="modal fade" id="git_log" tabindex="-1" role="dialog" aria-labelledby="git_log_label" aria-hidden="true">
-    <div class="modal-dialog" style="width: 700px; max-width: 90%;">
+    <div class="modal-dialog">
         <div class="modal-content">
-            <div class="modal-header" style="background: #f8f9fa; border-bottom: 1px solid #dee2e6;">
+            <div class="modal-header">
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                <h4 class="modal-title" id="myModalLabel" style="font-weight: 600; color: #333;">{{ __('Version Update History') }}</h4>
+                <h4 class="modal-title" id="myModalLabel">{{ __('Local git log') }}</h4>
             </div>
-            <div class="modal-body" style="max-height: 450px; overflow-y: auto; padding: 20px;">
-                @if(empty($version_changelog))
-                    <div class="alert alert-info">{{ __('No version changes found or Git is not available.') }}</div>
-                @else
-                    @foreach ($version_changelog as $v)
-                        <div class="version-section" style="margin-bottom: 25px;">
-                            <h4 style="border-bottom: 2px solid #5c7080; padding-bottom: 8px; margin-top: 5px; color: #1a252c; font-weight: bold;">
-                                <i class="fa fa-tag"></i> {{ __('Version') }}: {{ $v['version'] }}
-                                @if(!empty($v['date']))
-                                    <span class="label label-default" style="float: right; font-size: 12px; margin-top: 3px;">{{ $v['date'] }}</span>
-                                @endif
-                            </h4>
-                            <div style="padding-left: 15px;">
-                                <ul style="list-style-type: none; padding-left: 0; margin-bottom: 0;">
-                                    @foreach ($v['commits'] as $commit)
-                                        <li style="margin-bottom: 8px; line-height: 1.5; font-size: 14px;">
-                                            <span class="label label-primary" style="font-family: monospace; font-size: 11px; padding: 2px 5px; display: inline-block; min-width: 60px; text-align: center; margin-right: 8px;">{{ $commit['sha'] }}</span>
-                                            <span style="color: #2b3a42;">{{ $commit['subject'] }}</span>
-                                            @if($commit['date'] !== $v['date'])
-                                                <small class="text-muted" style="font-size: 11px; margin-left: 5px;">({{ $commit['date'] }})</small>
-                                            @endif
-                                        </li>
-                                    @endforeach
-                                </ul>
-                            </div>
-                        </div>
-                    @endforeach
-                @endif
+            <div class="modal-body">
+                <pre>{!! $git_log !!}</pre>
             </div>
-            <div class="modal-footer" style="background: #f8f9fa; border-top: 1px solid #dee2e6;">
+            <div class="modal-footer">
                 <button type="button" class="btn btn-default" data-dismiss="modal">{{ __('Close') }}</button>
             </div>
         </div>
@@ -50,20 +24,20 @@
     <div class="row">
         <div class="col-md-6">
 
-            <h3>{{ __('Telequill is an autodiscovering PHP/MySQL-based network monitoring system') }}</h3>
+            <h3>{{ __('LibreNMS is an autodiscovering PHP/MySQL-based network monitoring system') }}</h3>
             <table class='table table-condensed table-hover'>
                 <tr>
                     <td><b>{{ __('Version') }}</b></td>
-                    <td><a href="#git_log" data-toggle="modal">{{ $version_local }}<span id='version_date' style="display: none;">{{ $git_date }}</span></a></td>
+                    <td><a target="_blank" href='https://www.librenms.org/changelog.html'>{{ $version_local }}<span id='version_date' style="display: none;">{{ $git_date }}</span></a></td>
                 </tr>
                 <tr>
                     <td><b>{{ __('Database Schema') }}</b></td>
                     <td>{{ $db_schema }}</td>
                 </tr>
-                {{-- <tr>
+                <tr>
                     <td><b>{{ __('Web Server') }}</b></td>
                     <td>{{ $version_webserver }}</td>
-                </tr> --}}
+                </tr>
                 <tr>
                     <td><a target="_blank" href="https://www.php.net/"><b>{{ __('PHP') }}</b></a></td>
                     <td>{{ $version_php }}</td>
@@ -85,61 +59,38 @@
                     <td>{{ $version_rrdtool }}</td>
                 </tr>
                 <tr>
-                    <td><b>{{ __('Net-SNMP') }}</b></td>
+                    <td><a target="_blank" href="https://www.net-snmp.org/"><b>{{ __('Net-SNMP') }}</b></a></td>
                     <td>{{ $version_netsnmp }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Redis') }}</b></td>
-                    <td>{{ $version_redis ?: '-' }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Ansible') }}</b></td>
-                    <td>{{ $version_ansible ?: '-' }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Composer') }}</b></td>
-                    <td>{{ $version_composer ?: '-' }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Git') }}</b></td>
-                    <td>{{ $version_git ?: '-' }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Git Branch / Commit') }}</b></td>
-                    <td>{{ $git_branch ?: '-' }} / {{ $git_commit ?: '-' }} @if($git_commit_date)<small class="text-muted">({{ $git_commit_date }})</small>@endif</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Operating System') }}</b></td>
-                    <td>{{ $version_os }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Kernel') }}</b></td>
-                    <td>{{ $version_kernel }}</td>
-                </tr>
-                <tr>
-                    <td><b>{{ __('Docker') }}</b></td>
-                    <td>{{ $version_docker }}</td>
                 </tr>
             </table>
 
-          <h3>{{ __('Telequill is a community-based project') }}</h3>
+          <h3>{{ __('LibreNMS is a community-based project') }}</h3>
           <p>
             {{ __('Please feel free to join us and contribute code, documentation, and bug reports:') }}
             <br />
-            <a target="_blank" href="https://www.alphabridge.tech/">{{ __('Web site') }}</a> |
-            <a target="_blank" href="https://www.alphabridge.tech/wp-content/uploads/2024/06/TeleQuill_EMS_datasheet.pdf">{{ __('Docs') }}</a> |
-            <a target="_blank" href="https://community.telequill.org/c/help">{{ __('Bug tracker') }}</a> |
-            <a target="_blank" href="https://www.alphabridge.tech/product-filter/">{{ __('Merch Shop') }}</a> |
-            <a target="_blank" href="https://www.alphabridge.tech/support-guide/">{{ __('Community Forum') }}</a> |
-            <a target="_blank" href="https://twitter.com/telequill">{{ __('Twitter') }}</a> |
-            <a target="_blank" href="https://www.linkedin.com/company/alphabridge">{{ __('LinkedIn') }}</a> |
-
-            
+            <a target="_blank" href="https://www.librenms.org/">{{ __('Web site') }}</a> |
+            <a target="_blank" href="https://docs.librenms.org/">{{ __('Docs') }}</a> |
+            <a target="_blank" href="https://github.com/librenms/">{{ __('GitHub') }}</a> |
+            <a target="_blank" href="https://community.librenms.org/c/help">{{ __('Bug tracker') }}</a> |
+            <a target="_blank" href="https://www.librenms.org/shop">{{ __('Merch Shop') }}</a> |
+            <a target="_blank" href="https://community.librenms.org">{{ __('Community Forum') }}</a> |
+            <a target="_blank" href="https://x.com/librenms">{{ __('Twitter/X') }}</a> |
+            <a target="_blank" href="https://www.linkedin.com/company/librenms">{{ __('LinkedIn') }}</a> |
+            <a target="_blank" href="https://www.librenms.org/changelog.html">{{ __('Changelog') }}</a> |
+            <a href="#" data-toggle="modal" data-target="#git_log">{{ __('Local git log') }}</a>
           </p>
+
           <h3>{{ __('Contributors') }}</h3>
-          <b>1.Rajiv Mittal</b><br>
-          <b>2.Kunal verma</b> <br>
-          <b>3.Tagore pattela</b>
+
+          <p>{!! __('See the <a target="_blank" href=":url">list of contributors</a> on GitHub.', ['url' => 'https://github.com/librenms/librenms/graphs/contributors']) !!}</p>
+
+          <h3>{{ __('Acknowledgements') }}</h3>
+
+          <b>Dennis de Houx</b> Application monitors for PowerDNS, Shoutcast, NTPD (Client, Server).<br />
+          <b>Erik Bosrup</b> Overlib Library.<br />
+          <b>Jonathan De Graeve</b> SNMP code improvements.<br />
+          <b>Observium</b> Codebase for fork.<br />
+
       </div>
       <div class="col-md-6">
 
@@ -151,9 +102,11 @@
             <tr>
                 <td colspan='4'>
                     <div>
-                        <label for="reporting.usage" class="bg-info">{{ __('Opt in to send anonymous reports to Telequill?') }}</label>
+                        <label for="reporting.usage" class="bg-info">{{ __('Opt in to send anonymous reports to LibreNMS?') }}</label>
                     </div>
-
+                    <div class="tw:mt-2">
+                    {{ __('Usage statistics:') }} <input type="checkbox" id="reporting.usage" name="reporting" data-size="small" @if($usage_reporting_status) checked @endif> <a target="_blank" href='https://stats.librenms.org/'>stats.librenms.org</a>
+                    </div>
                     @if($reporting_clearable)
                         <div class="tw:mt-2">
                             <button class='btn btn-danger btn-xs' type='submit' name='clear-reporting' id='clear-reporting'>{{ __('Clear reporting data') }}</button>
@@ -227,27 +180,21 @@
 
         <h3>{{ __('License') }}</h3>
         <pre>
-copyright © 2026 Telequill Technologies. 
-All Rights Reserved.
+Copyright (C) 2013-{{ date('Y') }} {{ $project_name }} Contributors
+Copyright (C) 2006-2012 Adam Armstrong
 
-This software and its associated documentation are proprietary 
-and confidential. Unauthorized copying, distribution, modification,
-reverse engineering, or use of this software, in whole or in part,
-is strictly prohibited without prior written permission from Telequill 
-Technologies.
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
 
-This software is licensed, not sold. Use of this software is subject
-to the terms and conditions of the applicable commercial license 
-agreement. A valid paid license is required for installation, access, 
-and continued use.
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
 
-THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND, EXCEPT
-AS EXPRESSLY PROVIDED IN THE APPLICABLE LICENSE AGREEMENT. IN NO 
-EVENT SHALL TELEQUILL TECHNOLOGIES BE LIABLE FOR ANY INDIRECT, 
-INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES ARISING
-OUT OF THE USE OR INABILITY TO USE THIS SOFTWARE.
-
-<a target="_blank" href="https://www.alphabridge.tech/">https://www.alphabridge.tech/</a>.</pre>
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <a target="_blank" href="https://www.gnu.org/licenses/">https://www.gnu.org/licenses/</a>.</pre>
 
         </div>
     </div>

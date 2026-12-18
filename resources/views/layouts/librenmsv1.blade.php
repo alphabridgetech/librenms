@@ -1,6 +1,5 @@
 <!DOCTYPE HTML>
 <html lang="{{ app()->getLocale() }}">
-
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8,12 +7,12 @@
     <base href="{{ LibrenmsConfig::get('base_url') }}">
     <meta http-equiv="content-type" content="text/html; charset=utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    @if (!LibrenmsConfig::get('favicon', false))
+    @if(!LibrenmsConfig::get('favicon', false))
         <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('images/apple-touch-icon.png') }}">
-        <link rel="icon" type="image/png" href="{{ asset('images/fabavicon-32x32.png') }}" sizes="32x32">
-        <link rel="icon" type="image/png" href="{{ asset('images/abfavicon-16x16.png') }}" sizes="16x16">
+        <link rel="icon" type="image/png" href="{{ asset('images/favicon-32x32.png') }}" sizes="32x32">
+        <link rel="icon" type="image/png" href="{{ asset('images/favicon-16x16.png') }}" sizes="16x16">
         <link rel="mask-icon" href="{{ asset('images/safari-pinned-tab.svg') }}" color="#5bbad5">
-        <link rel="shortcut icon" href="{{ asset('images/abfavicon.ico') }}">
+        <link rel="shortcut icon" href="{{ asset('images/favicon.ico') }}">
     @else
         <link rel="shortcut icon" href="{{ LibrenmsConfig::get('favicon') }}">
     @endif
@@ -49,7 +48,7 @@
     @if(!in_array(session('applied_site_style', 'light'), ['light', 'dark']))
     <link href="{{ asset('css/' . session('applied_site_style') . '.css?ver=732417643') }}" rel="stylesheet">
     @endif
-    @foreach (LibrenmsConfig::get('webui.custom_css', []) as $custom_css)
+    @foreach(LibrenmsConfig::get('webui.custom_css', []) as $custom_css)
         <link href="{{ $custom_css }}" rel="stylesheet">
     @endforeach
     @yield('css')
@@ -84,7 +83,6 @@
     <script type="text/javascript" src="{{ asset('js/toastr.min.js?ver=05072021') }}"></script>
     <script type="text/javascript" src="{{ asset('js/boot.js?ver=10152026') }}"></script>
     <script>
-        window.isAuthenticated = {{ Auth::check() ? 'true' : 'false' }};
         window.siteStyle = '{{ session('applied_site_style') }}';
         window.siteStylePreference = '{{ session('preferences.site_style') ?? session('applied_site_style', 'device') }}';
 
@@ -114,317 +112,28 @@
     @endauth
     @yield('javascript')
 </head>
-
 <body>
-    @if (Auth::check())
-        <script>
-            // only update resolution if it doesn't match what is stored in the session
-            if (document.documentElement.clientWidth !== {{ (int) session('screen_width') }} || document.documentElement
-                .clientHeight !== {{ (int) session('screen_height') }}) {
-                updateResolution(false);
-            }
-        </script>
-    @endif
-
-    @if (Request::get('bare') == 'yes')
-        <style>
-            body {
-                padding-top: 0 !important;
-                padding-bottom: 0 !important;
-            }
-        </style>
-    @elseif($show_menu)
-        @include('layouts.menu')
-    @endif
-
-    @yield('content')
-
-    @yield('scripts')
-
-    <x-toast />
-
-    @stack('scripts')
-
-    <audio id="okSound" preload="auto">
-        <source src="{{ asset('sounds/ok.mp3') }}" type="audio/mpeg">
-    </audio>
-
-    <audio id="warningSound" preload="auto">
-        <source src="{{ asset('sounds/warning.mp3') }}" type="audio/mpeg">
-    </audio>
-
-    <audio id="criticalSound" preload="auto">
-        <source src="{{ asset('sounds/critical.mp3') }}" type="audio/mpeg">
-    </audio>
-
+@if(Auth::check())
     <script>
-        let currentSound = null;
-        let shownAlerts = new Set();
-        let audioUnlocked = false;
-
-        let soundEnabled = localStorage.getItem("alertSound") === "on";
-
-        document.addEventListener("DOMContentLoaded", function() {
-
-            updateSoundButton();
-
-            const btn = document.getElementById("soundToggle");
-
-            if (btn) {
-                btn.addEventListener("click", function() {
-
-                    soundEnabled = !soundEnabled;
-
-                    localStorage.setItem("alertSound", soundEnabled ? "on" : "off");
-
-                    if (!soundEnabled) {
-                        stopAlertSound(); // immediate mute
-                    }
-
-                    updateSoundButton();
-
-                });
-            }
-
-        });
-
-
-
-        /* --------------------------------
-           Unlock browser audio
-        -------------------------------- */
-
-        document.addEventListener("click", function() {
-
-            if (!audioUnlocked) {
-
-                let sounds = [
-                    document.getElementById("okSound"),
-                    document.getElementById("warningSound"),
-                    document.getElementById("criticalSound")
-                ];
-
-                sounds.forEach(function(s) {
-
-                    if (s) {
-                        s.play().then(() => {
-                            s.pause();
-                            s.currentTime = 0;
-                        }).catch(() => {});
-                    }
-
-                });
-
-                audioUnlocked = true;
-            }
-
-        });
-
-
-
-        /* --------------------------------
-           Update Button
-        -------------------------------- */
-
-        function updateSoundButton() {
-
-            const btn = document.getElementById("soundToggle");
-
-            if (!btn) return;
-
-            if (soundEnabled) {
-                btn.innerHTML = "🔊 ON";
-            } else {
-                btn.innerHTML = "🔇 Mute";
-            }
-
+        // only update resolution if it doesn't match what is stored in the session
+        if (document.documentElement.clientWidth !== {{ (int) session('screen_width') }} || document.documentElement.clientHeight !== {{ (int) session('screen_height') }}) {
+            updateResolution(false);
         }
-
-
-
-        /* --------------------------------
-           Play Sound
-        -------------------------------- */
-
-        function playAlertSound(type) {
-
-            if (!soundEnabled) return;
-
-            stopAlertSound();
-
-            if (type === "ok") {
-                currentSound = document.getElementById("okSound");
-            }
-
-            if (type === "warning") {
-                currentSound = document.getElementById("warningSound");
-            }
-
-            if (type === "critical") {
-                currentSound = document.getElementById("criticalSound");
-            }
-
-            if (currentSound) {
-
-                currentSound.volume = 1.0;
-                currentSound.currentTime = 0;
-
-                currentSound.play().catch(function(e) {
-                    console.log("Sound blocked:", e);
-                });
-
-            }
-
-        }
-
-
-
-        /* --------------------------------
-           Stop Sound
-        -------------------------------- */
-
-        function stopAlertSound() {
-
-            if (currentSound) {
-
-                currentSound.pause();
-                currentSound.currentTime = 0;
-
-                currentSound = null;
-
-            }
-
-        }
-
-
-
-        /* --------------------------------
-           Show Notification
-        -------------------------------- */
-
-        function showAlertNotification(type, message,url) {
-
-            if (!soundEnabled) return;
-
-            playAlertSound(type);
-
-            toastr.options = {
-
-                closeButton: true,
-                progressBar: true,
-                positionClass: "toast-top-right",
-                timeOut: 0,
-                extendedTimeOut: 0,
-                preventDuplicates: true,
-                onclick: function () {
-                    window.open(url, "_blank");
-                },
-                onHidden: function() {
-                    stopAlertSound();
-                }
-
-            };
-
-            if (type === "ok") {
-                toastr.success(message, "OK Alert");
-            }
-
-            if (type === "warning") {
-                toastr.warning(message, "Warning Alert");
-            }
-
-            if (type === "critical") {
-                toastr.error(message, "Critical Alert");
-            }
-
-        }
-
-
-
-        /* --------------------------------
-           Fetch Alerts
-        -------------------------------- */
-
-        @auth
-        setInterval(function() {
-
-            $.get(window.location.origin + "/ajax/alerts-api", function(data) {
-
-                if (!data.alerts) return;
-
-                data.alerts.forEach(function(alert) {
-                   
-                    if (shownAlerts.has(alert.id)) {
-                        return;
-                    }
-
-                    shownAlerts.add(alert.id);
-
-                    let type = "warning";
-
-                    if (alert.severity === "critical") {
-                        type = "critical";
-                    }
-
-                    if (alert.severity === "ok") {
-                        type = "ok";
-                    }
-
-                    let message = alert.hostname + " : " + alert.rule_name;
-
-                    
-
-                    // LibreNMS alert page example
-                    let url = "/alerts/" + alert.id;
-
-                    showAlertNotification(type, message,url);
-
-                });
-
-            });
-
-        }, 5000);
-
-        /* --------------------------------
-           Fetch Port Down Alerts
-           Separate from the alerts-api poll above: that one is keyed by
-           the bundled per-device alert_rules alert id, so it never fires
-           again once a device already has an open alert, even if another
-           port on that same device also goes down. This is keyed by each
-           individual port_status_alerts row instead, so every newly-down
-           port gets its own notification.
-        -------------------------------- */
-
-        let shownPortAlerts = new Set();
-
-        setInterval(function() {
-
-            $.get(window.location.origin + "/ajax/port-status-alerts-api", function(data) {
-
-                if (!data.alerts) return;
-
-                data.alerts.forEach(function(alert) {
-
-                    if (shownPortAlerts.has(alert.id)) {
-                        return;
-                    }
-
-                    shownPortAlerts.add(alert.id);
-
-                    let message = alert.hostname + " : Port Down - " + alert.ifname;
-
-                    let url = "/alerts";
-
-                    showAlertNotification("critical", message, url);
-
-                });
-
-            });
-
-        }, 5000);
-        @endauth
     </script>
+@endif
 
+@if(request()->input('bare') == 'yes')
+    <style>body { padding-top: 0 !important; padding-bottom: 0 !important; }</style>
+@elseif($show_menu)
+    @include('layouts.menu')
+@endif
+
+@yield('content')
+
+@yield('scripts')
+
+<x-toast />
+
+@stack('scripts')
 </body>
-
 </html>
