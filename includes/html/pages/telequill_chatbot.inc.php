@@ -9,8 +9,9 @@ $token = null;
 // Get user API token (Sanctum token for Telequill pages)
 $token = \App\Services\TelequillUiToken::forCurrentUser();
 
-$TELEQUILL_URL = "http://127.0.0.1:8000";
-$GEMINI_API_KEY = "AIzaSyDMYopkI7e4B1zHuSgTRu7wWcxaQjWKTko";
+$TELEQUILL_URL = rtrim((string) config('telequill.internal_url'), '/'); // config/telequill.php (TELEQUILL_INTERNAL_URL)
+// Settings > AI Chatbot > AI API key, else CHATBOT_API_KEY in the environment
+$GEMINI_API_KEY = (string) (\App\Facades\LibrenmsConfig::get('chatbot.api_key') ?: config('telequill.chatbot.key'));
 
 // ---------------- Helper Functions ----------------
 function fetchTelequillData($endpoint, $token) {

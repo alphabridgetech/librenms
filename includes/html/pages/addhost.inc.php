@@ -13,12 +13,11 @@ $no_refresh = true;
 
 function updateHostsYml($device)
 {
-    $basePath = "/opt/librenms"; 
 
-    $debugFile = $basePath . "/librenms-ansible-inventory-plugin/debug.log";
+    $debugFile = \App\Services\TelequillDefaults::ansiblePath('debug.log');
     file_put_contents($debugFile, "Function called\n", FILE_APPEND);
 
-    $dir = $basePath . "/librenms-ansible-inventory-plugin/hosts/";
+    $dir = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/';
 
     // Ensure directory exists
     if (!is_dir($dir)) {
@@ -171,11 +170,11 @@ if (! empty($_POST['hostname'])) {
             // SNMP & SSH settings ADDED BY KUNAL VERMA 11-11-2025
             $new_device->ssh_user = !empty($_POST['ssh_user'])
                 ? strip_tags($_POST['ssh_user'])
-                : 'admin';
+                : \App\Services\TelequillDefaults::sshUser();
 
             $new_device->ssh_pass = !empty($_POST['ssh_pass'])
                 ? strip_tags($_POST['ssh_pass'])
-                : 'admin';
+                : \App\Services\TelequillDefaults::sshPassword();
 
 
             try {

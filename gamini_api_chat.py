@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-import requests, json, re
+import requests, json, re, os
 
 # -------- CONFIGURATION --------
-TELEQUILL_URL = "http://127.0.0.1:8000"
-GEMINI_API_KEY = "AIzaSyDMYopkI7e4B1zHuSgTRu7wWcxaQjWKTko"
+TELEQUILL_URL = os.environ.get("TELEQUILL_INTERNAL_URL", "http://127.0.0.1:8000")
+GEMINI_API_KEY = os.environ.get("CHATBOT_API_KEY", "")
 
 # -------- FLASK APP --------
 app = Flask(__name__)

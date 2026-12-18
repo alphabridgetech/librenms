@@ -338,14 +338,6 @@
             "order": 3,
             "type": "integer"
         },
-        "rrd_backup_purge_days": {
-            "default": 30,
-            "units": "days",
-            "group": "system",
-            "section": "cleanup",
-            "order": 15,
-            "type": "integer"
-        },
         "alerts.bgp.whitelist": {
             "type": "array"
         },
@@ -487,13 +479,6 @@
         "allow_entity_sensor.watts": {
             "default": true,
             "type": "boolean"
-        },
-        "development_mode": {
-            "default": false,
-            "type": "boolean",
-            "group": "webui",
-            "section": "general",
-            "order": 100
         },
         "allow_unauth_graphs": {
             "default": false,
@@ -6644,7 +6629,7 @@
             "type": "text"
         },
         "project_name": {
-            "default": "Telequill",
+            "default": "LibreNMS",
             "type": "text"
         },
         "prometheus.enable": {
@@ -7768,225 +7753,6 @@
             "section": "smokeping",
             "order": 3,
             "type": "text"
-        },
-        "default_snmp.enabled": {
-            "default": false,
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 0,
-            "type": "boolean"
-        },
-        "default_snmp.version": {
-            "default": "v2c",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 1,
-            "type": "select",
-            "options": {
-                "v1": "v1",
-                "v2c": "v2c",
-                "v3": "v3"
-            }
-        },
-        "default_snmp.port": {
-            "default": 161,
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 2,
-            "type": "integer"
-        },
-        "default_snmp.transport": {
-            "default": "udp",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 3,
-            "type": "select",
-            "options": {
-                "udp": "udp",
-                "udp6": "udp6",
-                "tcp": "tcp",
-                "tcp6": "tcp6"
-            }
-        },
-        "default_snmp.community": {
-            "default": "public",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 4,
-            "type": "text",
-            "when": {
-                "or": [
-                    {
-                        "setting": "default_snmp.version",
-                        "operator": "equals",
-                        "value": "v1"
-                    },
-                    {
-                        "setting": "default_snmp.version",
-                        "operator": "equals",
-                        "value": "v2c"
-                    }
-                ]
-            }
-        },
-        "default_snmp.v3_authlevel": {
-            "default": "noAuthNoPriv",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 5,
-            "type": "select",
-            "options": {
-                "noAuthNoPriv": "No Authentication, No Privacy",
-                "authNoPriv": "Authentication, No Privacy",
-                "authPriv": "Authentication and Privacy"
-            },
-            "when": {
-                "setting": "default_snmp.version",
-                "operator": "equals",
-                "value": "v3"
-            }
-        },
-        "default_snmp.v3_authname": {
-            "default": "",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 6,
-            "type": "text",
-            "when": {
-                "setting": "default_snmp.version",
-                "operator": "equals",
-                "value": "v3"
-            }
-        },
-        "default_snmp.v3_authpass": {
-            "default": "",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 7,
-            "type": "password",
-            "when": {
-                "setting": "default_snmp.version",
-                "operator": "equals",
-                "value": "v3"
-            }
-        },
-        "default_snmp.v3_authalgo": {
-            "default": "MD5",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 8,
-            "type": "select",
-            "options": {
-                "MD5": "MD5",
-                "SHA": "SHA",
-                "SHA-224": "SHA-224",
-                "SHA-256": "SHA-256",
-                "SHA-384": "SHA-384",
-                "SHA-512": "SHA-512"
-            },
-            "when": {
-                "setting": "default_snmp.version",
-                "operator": "equals",
-                "value": "v3"
-            }
-        },
-        "default_snmp.v3_cryptopass": {
-            "default": "",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 9,
-            "type": "password",
-            "when": {
-                "setting": "default_snmp.version",
-                "operator": "equals",
-                "value": "v3"
-            }
-        },
-        "default_snmp.v3_cryptoalgo": {
-            "default": "AES",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 10,
-            "type": "select",
-            "options": {
-                "AES": "AES",
-                "AES-192": "AES-192",
-                "AES-256": "AES-256",
-                "AES-256-C": "AES-256-C",
-                "DES": "DES"
-            },
-            "when": {
-                "setting": "default_snmp.version",
-                "operator": "equals",
-                "value": "v3"
-            }
-        },
-        "default_snmp.ssh_user": {
-            "default": "admin",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 11,
-            "type": "text"
-        },
-        "default_snmp.ssh_pass": {
-            "default": "admin",
-            "group": "default_snmp",
-            "section": "default_snmp",
-            "order": 12,
-            "type": "password"
-        },
-        "autodiscovery.scan_interval": {
-          "type": "integer",
-          "default": 0,
-          "units": "m",
-          "group": "discovery",
-          "section": "autodiscovery",
-          "order": 1,
-          "validate": {
-            "value": "integer|min:0"
-          }
-        },
-        "chatbot.endpoint": {
-          "default": null,
-          "group": "chatbot",
-          "section": "general",
-          "order": 3,
-          "type": "text",
-          "validate": {
-            "value": ["nullable", "url"]
-          }
-        },
-        "chatbot.model": {
-          "default": null,
-          "group": "chatbot",
-          "section": "general",
-          "order": 4,
-          "type": "text"
-        },
-        "chatbot.provider": {
-          "default": "gemini",
-          "group": "chatbot",
-          "section": "general",
-          "order": 1,
-          "type": "select",
-          "options": {
-            "gemini": "Google Gemini",
-            "openai": "OpenAI-compatible (OpenAI, Ollama, LM Studio, Groq, ...)"
-          }
-        },
-        "chatbot.enabled": {
-          "default": true,
-          "group": "chatbot",
-          "section": "general",
-          "order": 0,
-          "type": "boolean"
-        },
-        "chatbot.api_key": {
-          "default": null,
-          "group": "chatbot",
-          "section": "general",
-          "order": 2,
-          "type": "password"
         }
     }
 }

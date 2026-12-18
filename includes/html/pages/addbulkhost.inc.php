@@ -11,12 +11,11 @@ $no_refresh = true;
 
 function updateHostsYml($device)
 {
-    $basePath = "/opt/librenms"; 
 
-    $debugFile = $basePath . "/librenms-ansible-inventory-plugin/debug.log";
+    $debugFile = \App\Services\TelequillDefaults::ansiblePath('debug.log');
     file_put_contents($debugFile, "Function called\n", FILE_APPEND);
 
-    $dir = $basePath . "/librenms-ansible-inventory-plugin/hosts/";
+    $dir = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/';
 
     // Ensure directory exists
     if (!is_dir($dir)) {
@@ -187,11 +186,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['csv_file'])) {
                         // SSH settings
                         $new_device->ssh_user = (isset($header_map['ssh_user']) && !empty($row[$header_map['ssh_user']]))
                             ? strip_tags($row[$header_map['ssh_user']])
-                            : 'admin';
+                            : \App\Services\TelequillDefaults::sshUser();
                         
                         $new_device->ssh_pass = (isset($header_map['ssh_pass']) && !empty($row[$header_map['ssh_pass']]))
                             ? strip_tags($row[$header_map['ssh_pass']])
-                            : 'admin';
+                            : \App\Services\TelequillDefaults::sshPassword();
                         
                         // Optional fields
                         if (isset($header_map['os']) && !empty($row[$header_map['os']])) {

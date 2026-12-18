@@ -66,7 +66,7 @@ class ChatbotApi
     /** Call the API as the given user. Returns [http status, decoded body or text]. */
     public static function call(User $user, string $method, string $path, array $body = []): array
     {
-        $url = rtrim(config('services.librenms.url'), '/') . self::normalisePath($path);
+        $url = rtrim(config('telequill.internal_url'), '/') . self::normalisePath($path);
         $http = Http::withHeaders(['X-Auth-Token' => self::uiToken($user), 'Accept' => 'application/json'])
             ->connectTimeout(10)
             ->timeout(600); // switch playbooks can take minutes

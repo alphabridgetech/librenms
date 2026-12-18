@@ -59,7 +59,7 @@ trait HandlesPushConfiguration
     protected function initAnsible()
     {
         $this->venv = base_path('librenms-ansible-inventory-plugin/bin/activate');
-        $this->pluginPath = base_path('librenms-ansible-inventory-plugin');
+        $this->pluginPath = \App\Services\TelequillDefaults::ansiblePath();
     }
 
     protected function runAnsible(string $playbook, string $hosts, array $extraVars = []): array
@@ -227,8 +227,7 @@ trait HandlesPushConfiguration
             return response()->json(['success' => false, 'message' => 'No valid commands found in config file or template'], 400);
         }
 
-        $basePath = "/opt/librenms";
-        $inventoryDir = $basePath . "/librenms-ansible-inventory-plugin/hosts/";
+        $inventoryDir = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/';
         if (!file_exists($inventoryDir)) {
             mkdir($inventoryDir, 0755, true);
         }
@@ -241,9 +240,9 @@ trait HandlesPushConfiguration
             $hostnameip = trim($ip);
             $device = Device::where('hostname', $hostnameip)->orWhere('overwrite_ip', $hostnameip)->first();
             
-            $reqUser = $request->input('ansible_user', 'admin');
-            $reqPass = $request->input('ansible_password', 'admin');
-            $reqCommunity = $request->input('snmp_community', 'public');
+            $reqUser = ($request->input('ansible_user') ?: \App\Services\TelequillDefaults::sshUser());
+            $reqPass = ($request->input('ansible_password') ?: \App\Services\TelequillDefaults::sshPassword());
+            $reqCommunity = ($request->input('snmp_community') ?: \App\Services\TelequillDefaults::snmpCommunity());
             
             $ansibleUser = ($device && !empty($device->ssh_user)) ? $device->ssh_user : $reqUser;
             $ansiblePassword = ($device && !empty($device->ssh_pass)) ? $device->ssh_pass : $reqPass;
@@ -365,8 +364,7 @@ trait HandlesPushConfiguration
             return response()->json(['success' => false, 'message' => 'No valid commands found in config file or template'], 400);
         }
 
-        $basePath = "/opt/librenms";
-        $inventoryDir = $basePath . "/librenms-ansible-inventory-plugin/hosts/";
+        $inventoryDir = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/';
         if (!file_exists($inventoryDir)) {
             mkdir($inventoryDir, 0755, true);
         }
@@ -383,9 +381,9 @@ trait HandlesPushConfiguration
                 $this->saveTemplatePushValues($request, $device);
             }
 
-            $reqUser = $request->input('ansible_user', 'admin');
-            $reqPass = $request->input('ansible_password', 'admin');
-            $reqCommunity = $request->input('snmp_community', 'public');
+            $reqUser = ($request->input('ansible_user') ?: \App\Services\TelequillDefaults::sshUser());
+            $reqPass = ($request->input('ansible_password') ?: \App\Services\TelequillDefaults::sshPassword());
+            $reqCommunity = ($request->input('snmp_community') ?: \App\Services\TelequillDefaults::snmpCommunity());
 
             $ansibleUser = ($device && !empty($device->ssh_user)) ? $device->ssh_user : $reqUser;
             $ansiblePassword = ($device && !empty($device->ssh_pass)) ? $device->ssh_pass : $reqPass;

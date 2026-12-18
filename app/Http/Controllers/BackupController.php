@@ -142,7 +142,7 @@ class BackupController extends Controller
         $rrd_backup_interval_days = \DB::table('config')->where('config_name', 'rrd_backup_interval_days')->value('config_value') ?: 1;
 
         $node_backup_time = \DB::table('config')->where('config_name', 'backup_time')->value('config_value') ?: '01:30';
-        $node_tftp_server_ip = \DB::table('config')->where('config_name', 'tftp_server_ip')->value('config_value') ?: (request()->getHost() ?: '192.168.200.128');
+        $node_tftp_server_ip = \DB::table('config')->where('config_name', 'tftp_server_ip')->value('config_value') ?: (\App\Services\TelequillDefaults::tftpServer() ?? '');
         $node_backup_retention_days = \DB::table('config')->where('config_name', 'backup_retention_days')->value('config_value') ?: 30;
         $node_backup_interval_days = \DB::table('config')->where('config_name', 'node_backup_interval_days')->value('config_value') ?: 1;
 
@@ -678,7 +678,7 @@ class BackupController extends Controller
                     'device_id' => 0,
                     'user_id' => Auth::id(),
                     'filename' => $filename,
-                    'tftp_server' => request()->getHost() ?: 'localhost',
+                    'tftp_server' => \App\Services\TelequillDefaults::tftpServer() ?? '',
                     'status' => 'success',
                     'message' => "SUCCESS: Node startup-config file uploaded manually to /tftpboot/node/{$filename}",
                 ]);
@@ -881,7 +881,7 @@ class BackupController extends Controller
                     return redirect()->route('backup.index')->with('error', __('Selected device not found.'));
                 }
 
-                $pluginPath = base_path('librenms-ansible-inventory-plugin');
+                $pluginPath = \App\Services\TelequillDefaults::ansiblePath();
                 $playbook = "{$pluginPath}/playbooks/tftp/tftpexport.yml";
                 $hostname = $device->hostname;
                 $ipOrHost = !empty($device->overwrite_ip) ? $device->overwrite_ip : $device->hostname;
@@ -1073,7 +1073,7 @@ class BackupController extends Controller
                 'device_id' => 0,
                 'user_id' => Auth::id(),
                 'filename' => $filename,
-                'tftp_server' => parse_url(config('app.url'), PHP_URL_HOST) ?: 'localhost',
+                'tftp_server' => \App\Services\TelequillDefaults::tftpServer() ?? '',
                 'status' => 'success',
                 'message' => "SUCCESS: Restore operation triggered for file {$filePath}.",
             ]);

@@ -15,6 +15,9 @@ class VLANController extends Controller
 
 public function generateHostsYml($hostname)
 {
+    // switch login: Settings > Default SNMP (SSH user / password)
+    $sshUser = \App\Services\TelequillDefaults::sshUser();
+    $sshPass = \App\Services\TelequillDefaults::sshPassword();
     $yml = <<<YML
 all:
   children:
@@ -22,13 +25,13 @@ all:
       hosts:
         bridge1:
           ansible_host: "$hostname"
-          ansible_user: "admin"
-          ansible_password: "admin"
+          ansible_user: "$sshUser"
+          ansible_password: "$sshPass"
           ansible_connection: local
           become: true
 YML;
 
-    file_put_contents('/opt/librenms/librenms-ansible-inventory-plugin/hosts.yml', $yml);
+    file_put_contents(\App\Services\TelequillDefaults::ansiblePath('hosts.yml'), $yml);
 }
 
 
@@ -43,8 +46,8 @@ public function vlanConfigTab()
     $tod=session('tod');
     $this->generateHostsYml($hostname);
 
-    $playbookPath = '/opt/librenms/librenms-ansible-inventory-plugin/vlan_con.yml';
-    $inventoryPath = '/opt/librenms/librenms-ansible-inventory-plugin/hosts.yml';
+    $playbookPath = \App\Services\TelequillDefaults::ansiblePath('vlan_con.yml');
+    $inventoryPath = \App\Services\TelequillDefaults::ansiblePath('hosts.yml');
 
     $cmd = "ansible-playbook -i {$inventoryPath} {$playbookPath}";
     $output = shell_exec($cmd);
@@ -75,7 +78,7 @@ public function editVlan($vlanId, Request $request)
 {
      $vlanName = $request->query('name', '');
     // Run Ansible command (use full path and escape properly)
-    $command = "ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/vlan_config_edit1.yml";
+    $command = "ansible-playbook -i " . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . " " . \App\Services\TelequillDefaults::ansiblePath('vlan_config_edit1.yml');
     
     $output = shell_exec($command);
 
@@ -123,7 +126,7 @@ public function addVlan(Request $request)
 {
     
     // Run Ansible command (use full path and escape properly)
-    $command = "ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/vlan_config_edit1.yml";
+    $command = "ansible-playbook -i " . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . " " . \App\Services\TelequillDefaults::ansiblePath('vlan_config_edit1.yml');
     
     $output = shell_exec($command);
 
@@ -183,7 +186,7 @@ public function storeVlan(Request $request)
     // foreach ($portVlans as $port => $vlan) {
         if ($vlanId) {
             $safeVlan = escapeshellarg($vlanId);
-            $command = "ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/vlan_batch.yml -e add_vlan={$safeVlan}";
+            $command = "ansible-playbook -i " . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . " " . \App\Services\TelequillDefaults::ansiblePath('vlan_batch.yml') . " -e add_vlan={$safeVlan}";
             shell_exec($command);
         }
     // }
@@ -205,7 +208,7 @@ public function deleteBatch(Request $request)
         $safeVlan = escapeshellarg($vlanId);
 
         // Run Ansible delete command (adjust to your actual playbook)
-        $command = "ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/vlan_batch.yml -e del_vlan={$safeVlan}";
+        $command = "ansible-playbook -i " . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . " " . \App\Services\TelequillDefaults::ansiblePath('vlan_batch.yml') . " -e del_vlan={$safeVlan}";
         shell_exec($command);
     }
 
@@ -226,7 +229,7 @@ public function deleteBatch(Request $request)
 
     public function vlanBatchTab()
     {
-     $command = 'ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/vlan_show.yml';
+     $command = 'ansible-playbook -i ' . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . ' ' . \App\Services\TelequillDefaults::ansiblePath('vlan_show.yml');
     $output = shell_exec($command);
 
     $vlanList = [];
@@ -265,7 +268,7 @@ public function deleteBatch(Request $request)
         ]);
     }
 
-    $baseCommand = 'ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/vlan_batch.yml';
+    $baseCommand = 'ansible-playbook -i ' . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . ' ' . \App\Services\TelequillDefaults::ansiblePath('vlan_batch.yml');
 
     $resultOutput = [];
 
@@ -300,7 +303,7 @@ public function deleteBatch(Request $request)
 
 public function interfaceVlanAttrTab()
 {
-    $command = 'ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/show_vlan_interface.yml';
+    $command = 'ansible-playbook -i ' . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . ' ' . \App\Services\TelequillDefaults::ansiblePath('show_vlan_interface.yml');
     $output = shell_exec($command);
 
     $interfaces = [];
@@ -397,8 +400,8 @@ public function editVlanInterface(Request $request)
 
     
 
-    $playbookPath = '/opt/librenms/librenms-ansible-inventory-plugin/show_vlan_allowed_range.yml';
-    $inventoryPath = '/opt/librenms/librenms-ansible-inventory-plugin/hosts.yml';
+    $playbookPath = \App\Services\TelequillDefaults::ansiblePath('show_vlan_allowed_range.yml');
+    $inventoryPath = \App\Services\TelequillDefaults::ansiblePath('hosts.yml');
     $cmd = "ansible-playbook -i {$inventoryPath} {$playbookPath} -e \"port_name={$port}\"";
 
     $output = shell_exec($cmd);
@@ -459,8 +462,8 @@ public function runVlanAttributeinterface(Request $request)
         'remove_vlan_untagged_range',
     ]);
 
-    $inventoryPath = '/opt/librenms/librenms-ansible-inventory-plugin/hosts.yml';
-    $playbookPath = '/opt/librenms/librenms-ansible-inventory-plugin/interface_vlan_attributes_config.yml';
+    $inventoryPath = \App\Services\TelequillDefaults::ansiblePath('hosts.yml');
+    $playbookPath = \App\Services\TelequillDefaults::ansiblePath('interface_vlan_attributes_config.yml');
 
     $extraVars = http_build_query($data, '', ' ');
     $cmd = "ansible-playbook -i {$inventoryPath} {$playbookPath} --extra-vars \"$extraVars\" 2>&1";
@@ -482,7 +485,7 @@ public function runVlanAttributeinterface(Request $request)
 
 public function voiceVlanTab()
 {
-    $command = 'ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/show_voice_vlan.yml';
+    $command = 'ansible-playbook -i ' . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . ' ' . \App\Services\TelequillDefaults::ansiblePath('show_voice_vlan.yml');
     $output = shell_exec($command);
 
     $voiceVlans = [];
@@ -526,7 +529,7 @@ public function voiceVlanTab()
 
     
 
-    $command = "ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/voice_vlan.yml -e \"action=add mac_address={$macAddress} mac_mask={$macMask}\"";
+    $command = "ansible-playbook -i " . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . " " . \App\Services\TelequillDefaults::ansiblePath('voice_vlan.yml') . " -e \"action=add mac_address={$macAddress} mac_mask={$macMask}\"";
     $output = shell_exec($command);
 
     if (strpos($output, 'failed=0') !== false) {
@@ -548,7 +551,7 @@ public function deleteVoiceVlan(Request $request)
         $mac = escapeshellarg($entry['mac']);
         $mask = escapeshellarg($entry['mask']);
 
-        $command = "ansible-playbook -i /opt/librenms/librenms-ansible-inventory-plugin/hosts.yml /opt/librenms/librenms-ansible-inventory-plugin/voice_vlan.yml -e \"action=delete mac_address={$mac} mac_mask={$mask}\"";
+        $command = "ansible-playbook -i " . \App\Services\TelequillDefaults::ansiblePath('hosts.yml') . " " . \App\Services\TelequillDefaults::ansiblePath('voice_vlan.yml') . " -e \"action=delete mac_address={$mac} mac_mask={$mask}\"";
         shell_exec($command);
     }
 

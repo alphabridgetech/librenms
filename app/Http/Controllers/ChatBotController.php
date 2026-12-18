@@ -34,9 +34,9 @@ class ChatBotController extends Controller
         if ($this->aiProvider() !== 'gemini') {
             return '';
         }
-        $env = ['api_key' => 'key'][$name] ?? $name; // config/services.php names
+        $env = ['api_key' => 'key'][$name] ?? $name; // config/telequill.php names
 
-        return trim((string) config("services.chatbot.$env"));
+        return trim((string) config("telequill.chatbot.$env"));
     }
 
     /** gemini | openai (any OpenAI-compatible service, including local Ollama). */

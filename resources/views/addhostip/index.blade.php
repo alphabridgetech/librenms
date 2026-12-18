@@ -98,14 +98,14 @@
                                 <div class="form-group">
                                     <label for="ansible_user" class="col-sm-3 control-label">{{ __('SSH Username') }}</label>
                                     <div class="col-sm-9">
-                                        <input type="text" name="ansible_user" id="ansible_user" class="form-control" value="admin">
+                                        <input type="text" name="ansible_user" id="ansible_user" class="form-control" value="{{ \App\Services\TelequillDefaults::sshUser() }}">
                                     </div>
                                 </div>
 
                                 <div class="form-group">
                                     <label for="ansible_password" class="col-sm-3 control-label">{{ __('SSH Password') }}</label>
                                     <div class="col-sm-9">
-                                        <input type="password" name="ansible_password" id="ansible_password" class="form-control" value="admin">
+                                        <input type="password" name="ansible_password" id="ansible_password" class="form-control" placeholder="{{ __('Empty: default SSH password from Settings') }}" autocomplete="new-password">
                                     </div>
                                 </div>
 

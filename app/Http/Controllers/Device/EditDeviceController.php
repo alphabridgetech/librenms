@@ -102,15 +102,13 @@ class EditDeviceController
 
         if($device->ssh_user && $device->ssh_pass) {
            //create  yaml file for ansible inventory plugin
-           $basePath = "/opt/librenms"; 
-           $file = $basePath . "/librenms-ansible-inventory-plugin/hosts/" . $device->hostname . ".yml";
+           $file = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/' . $device->hostname . ".yml";
               $yamlContent = $this->generateInventoryYaml($device->hostname, $device->ip, $device->ssh_user, $device->ssh_pass, $device->community);
            file_put_contents($file, $yamlContent);
 
         } else {
             // If SSH credentials are removed, delete the corresponding YAML file
-            $basePath = "/opt/librenms"; 
-            $file = $basePath . "/librenms-ansible-inventory-plugin/hosts/" . $device->hostname . ".yml";
+            $file = \App\Services\TelequillDefaults::ansiblePath('hosts') . '/' . $device->hostname . ".yml";
             if (file_exists($file)) {
                 unlink($file);
             }

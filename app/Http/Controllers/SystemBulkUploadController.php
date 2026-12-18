@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\TelequillDefaults;
+
 use Illuminate\Http\Request;
 use App\Facades\LibrenmsConfig;
 use App\Models\CustomMib;
@@ -334,9 +336,10 @@ class SystemBulkUploadController extends Controller
     {
         $this->initAnsible();
 
-        $reqUser = 'admin';
-        $reqPass = 'admin';
-        $reqCommunity = 'public';
+        // device has no login of its own: Settings > Default SNMP
+        $reqUser = TelequillDefaults::sshUser();
+        $reqPass = TelequillDefaults::sshPassword();
+        $reqCommunity = TelequillDefaults::snmpCommunity();
 
         $ansibleUser = (!empty($device->ssh_user)) ? $device->ssh_user : $reqUser;
         $ansiblePassword = (!empty($device->ssh_pass)) ? $device->ssh_pass : $reqPass;
@@ -355,15 +358,10 @@ class SystemBulkUploadController extends Controller
 
         $playbook = $this->pluginPath . "/playbooks/tftp/tftpupload.yml";
 
-        $tftpServer = \DB::table('config')->where('config_name', 'tftp_server_ip')->value('config_value');
-        if (empty($tftpServer) || $tftpServer === 'localhost' || $tftpServer === '127.0.0.1') {
-            $tftpServer = request()->getHost();
-        }
-        if (empty($tftpServer) || $tftpServer === 'localhost' || $tftpServer === '127.0.0.1') {
-            $tftpServer = parse_url(config('app.url'), PHP_URL_HOST);
-        }
-        if (empty($tftpServer) || $tftpServer === 'localhost' || $tftpServer === '127.0.0.1') {
-            $tftpServer = '192.168.200.179'; // Fallback host IP
+        // TFTP server IP from the Backup page, else this server's address (TelequillDefaults::tftpServer)
+        $tftpServer = TelequillDefaults::tftpServer();
+        if ($tftpServer === null) {
+            throw new \Exception('TFTP server IP is not set: set it on the Backup page (Node backup > TFTP server IP).');
         }
 
         $destination_file = "switch.bin";    

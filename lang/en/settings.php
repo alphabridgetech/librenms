@@ -11,7 +11,6 @@ return [
         'apps' => 'Applications',
         'auth' => 'Authentication',
         'authorization' => 'Authorization',
-        'chatbot' => 'AI Chatbot',
         'external' => 'External',
         'global' => 'Global',
         'os' => 'OS',
@@ -20,12 +19,8 @@ return [
         'poller' => 'Poller',
         'system' => 'System',
         'webui' => 'Web UI',
-        'default_snmp' => 'Default SNMP',
     ],
     'sections' => [
-        'chatbot' => [
-            'general' => ['name' => 'TeleQuill AI'],
-        ],
         'alerting' => [
             'general' => ['name' => 'General Alert Settings'],
             'email' => ['name' => 'Email Options'],
@@ -105,9 +100,6 @@ return [
             'scheduledtasks' => ['name' => 'Scheduled Tasks'],
             'server' => ['name' => 'Server'],
             'reporting' => ['name' => 'Reporting'],
-        ],
-        'default_snmp' => [
-            'default_snmp' => ['name' => 'Default SNMP Credentials'],
         ],
         'webui' => [
             'availability-map' => ['name' => 'Availability Map Settings'],
@@ -263,10 +255,6 @@ return [
         'allow_duplicate_sysName' => [
             'description' => 'Allow Duplicate sysName',
             'help' => 'By default, a device with a duplicate sysName is not added. This prevents multiple entries for one device with multiple interfaces.',
-        ],
-        'development_mode' => [
-            'description' => 'Template Development Mode',
-            'help' => 'When enabled, users will be able to create, edit, and delete templates in the Template Push Configuration page.',
         ],
         'allow_unauth_graphs' => [
             'description' => 'Allow unauthenticated graph access',
@@ -745,28 +733,6 @@ return [
         'customers_descr' => [
             'description' => 'Customer Port Types',
             'help' => 'Ports of the listed description type(s) are shown under the customers ports menu entry. For more information, see the Interface Description Parsing documentation.',
-        ],
-        'chatbot' => [
-            'enabled' => [
-                'description' => 'Use the AI',
-                'help' => 'When on and an API key is set, the chatbot answers with the AI whenever the internet is available, and uses built-in offline answers otherwise. Turn off to keep the chatbot fully offline: no data is ever sent to the AI.',
-            ],
-            'provider' => [
-                'description' => 'AI provider',
-                'help' => 'Google Gemini, or any OpenAI-compatible service: OpenAI, Groq, Mistral, OpenRouter, or a local offline server such as Ollama, LM Studio or vLLM.',
-            ],
-            'api_key' => [
-                'description' => 'AI API key',
-                'help' => 'API key for the AI service. Not needed for a local server such as Ollama. Leave empty to use CHATBOT_API_KEY from the environment file, if set.',
-            ],
-            'endpoint' => [
-                'description' => 'AI endpoint URL',
-                'help' => 'Gemini: full model URL, e.g. https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent (or leave empty and set the model). OpenAI-compatible: the chat completions URL, e.g. https://api.openai.com/v1/chat/completions or http://<ollama-server>:11434/v1/chat/completions (empty = OpenAI). Leave empty to use CHATBOT_ENDPOINT from the environment file, if set.',
-            ],
-            'model' => [
-                'description' => 'AI model',
-                'help' => 'Model name, e.g. gpt-4o-mini for OpenAI or llama3.1 / qwen2.5 for Ollama. Required for OpenAI-compatible. For Gemini it is only used when the endpoint URL is empty.',
-            ],
         ],
         'base_url' => [
             'description' => 'Base URL',
@@ -2111,10 +2077,6 @@ return [
             'help' => 'Networks where devices are discovered automatically.',
         ],
         'autodiscovery' => [
-            'scan_interval' => [
-                'description' => 'Network scan interval',
-                'help' => 'Scan the Autodiscovery Networks for new SNMP devices every this many minutes and add them. 0 = off (scan only when you run "lnms scan").',
-            ],
             'bgp' => [
                 'description' => 'Enable BGP neighbor discovery',
                 'help' => 'Add links and neighbors based on BGP peers',
@@ -2734,60 +2696,6 @@ return [
             'url' => [
                 'description' => 'URL to SmokePing',
                 'help' => 'Full URL to the SmokePing GUI',
-            ],
-        ],
-        'default_snmp' => [
-            'enabled' => [
-                'description' => 'Enable Default SNMP Config',
-                'help' => 'When enabled, the Add Device page will use these defaults automatically when no SNMP credentials are provided.',
-            ],
-            'version' => [
-                'description' => 'Default SNMP Version',
-                'help' => 'Default SNMP version to use when adding devices.',
-            ],
-            'port' => [
-                'description' => 'Default SNMP Port',
-                'help' => 'Default SNMP port to use when adding devices.',
-            ],
-            'transport' => [
-                'description' => 'Default SNMP Transport',
-                'help' => 'Default SNMP transport protocol to use when adding devices.',
-            ],
-            'community' => [
-                'description' => 'Default SNMP Community',
-                'help' => 'Default community string for SNMP v1/v2c when adding devices.',
-            ],
-            'v3_authlevel' => [
-                'description' => 'Default SNMPv3 Auth Level',
-                'help' => 'Default authentication level for SNMPv3 when adding devices.',
-            ],
-            'v3_authname' => [
-                'description' => 'Default SNMPv3 Auth User Name',
-                'help' => 'Default SNMPv3 authentication username.',
-            ],
-            'v3_authpass' => [
-                'description' => 'Default SNMPv3 Auth Password',
-                'help' => 'Default SNMPv3 authentication password.',
-            ],
-            'v3_authalgo' => [
-                'description' => 'Default SNMPv3 Auth Algorithm',
-                'help' => 'Default SNMPv3 authentication algorithm.',
-            ],
-            'v3_cryptopass' => [
-                'description' => 'Default SNMPv3 Crypto Password',
-                'help' => 'Default SNMPv3 privacy (encryption) password.',
-            ],
-            'v3_cryptoalgo' => [
-                'description' => 'Default SNMPv3 Crypto Algorithm',
-                'help' => 'Default SNMPv3 privacy (encryption) algorithm.',
-            ],
-            'ssh_user' => [
-                'description' => 'Default SSH Username',
-                'help' => 'Default SSH username for devices added via quick add.',
-            ],
-            'ssh_pass' => [
-                'description' => 'Default SSH Password',
-                'help' => 'Default SSH password for devices added via quick add.',
             ],
         ],
     ],

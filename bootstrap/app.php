@@ -61,10 +61,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->alias([
-            'deny-demo' => \App\Http\Middleware\DenyDemoUser::class,
-            'license' => \App\Http\Middleware\CheckLicense::class,
-            'ajax.redirect' => \App\Http\Middleware\AjaxRedirectToJson::class,
-            'saved-filter' => \App\Http\Middleware\MergeSavedFilter::class,
+            'deny-demo' => App\Http\Middleware\DenyDemoUser::class,
+            'saved-filter' => App\Http\Middleware\MergeSavedFilter::class,
         ]);
 
         $middleware->priority([

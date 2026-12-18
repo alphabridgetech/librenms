@@ -19,7 +19,7 @@
                 <div class="tq-b-idtext">
                     <div class="tq-b-name">
                         @if($parentDeviceId)
-                            <a href="{{ route('device', $parentDeviceId) }}" title="{{ __('device.vm_host') }}"><i class="fa fa-server fa-fw"></i></a>
+                            <a href="{{ route('device.legacy', $parentDeviceId) }}" title="{{ __('device.vm_host') }}"><i class="fa fa-server fa-fw"></i></a>
                         @endif
                         @if($device->isUnderMaintenance())
                             <span title="{{ __('device.scheduled_maintenance') }}" class="fa fa-wrench fa-fw"></span>
@@ -74,17 +74,17 @@
                     <div><dt>{{ __('Last discovered') }}</dt><dd>{{ $tqp['last_discovered'] ? $tqp['last_discovered']->format('d M H:i') : '—' }}</dd></div>
                 @endunless
                 <div><dt>{{ __('Open alerts') }}</dt><dd>
-                    <a href="{{ route('device', [$device->device_id, 'alerts']) }}" class="{{ $tqp['alerts']['total'] ? 'tq-b-bad' : '' }}">{{ $tqp['alerts']['total'] }}@if($tqp['alerts']['total']) <small>({{ $tqp['alerts']['critical'] }} {{ __('crit') }} · {{ $tqp['alerts']['warning'] }} {{ __('warn') }})</small>@endif</a>
+                    <a href="{{ route('device.legacy', [$device->device_id, 'alerts']) }}" class="{{ $tqp['alerts']['total'] ? 'tq-b-bad' : '' }}">{{ $tqp['alerts']['total'] }}@if($tqp['alerts']['total']) <small>({{ $tqp['alerts']['critical'] }} {{ __('crit') }} · {{ $tqp['alerts']['warning'] }} {{ __('warn') }})</small>@endif</a>
                 </dd></div>
             </dl>
 
             <div class="tq-b-acts">
                 @if($tqp['can_update'])
                     <button type="button" class="tq-b-act gold" data-rediscover="{{ route('device.rediscover', [$device->device_id]) }}" title="{{ __('Schedule the device for immediate rediscovery by the poller') }}"><i class="fa fa-retweet"></i> {{ __('Rediscover') }}</button>
-                    <a class="tq-b-act" href="{{ route('device', [$device->device_id, 'edit']) }}"><i class="fa fa-gear"></i> {{ __('Edit') }}</a>
+                    <a class="tq-b-act" href="{{ route('device.legacy', [$device->device_id, 'edit']) }}"><i class="fa fa-gear"></i> {{ __('Edit') }}</a>
                 @endif
                 <a class="tq-b-act" href="https://{{ $device->hostname }}" target="_blank" rel="noopener" onclick="http_fallback(this); return false;"><i class="fa fa-globe"></i> {{ __('Web') }}</a>
-                <a class="tq-b-act" href="{{ route('device', [$device->device_id, 'configuration']) }}"><i class="fa fa-file-text-o"></i> {{ __('Config') }}</a>
+                <a class="tq-b-act" href="{{ route('device.legacy', [$device->device_id, 'configuration']) }}"><i class="fa fa-file-text-o"></i> {{ __('Config') }}</a>
             </div>
 
             @php($tqGraphs = $overviewGraphs())

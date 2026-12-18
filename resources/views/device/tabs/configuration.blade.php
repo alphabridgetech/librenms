@@ -177,7 +177,7 @@
                         <div class="cfgsidebar-group">
                             <div class="cfgsidebar-items">
                                 @foreach ($items as $sm)
-                                    <a class="cfgsidebar-item @if($cfgIsSelected($sm['url'])) active @endif" href="{{ route('device', ['device' => $device_id, 'tab' => $current_tab, 'vars' => $sm['url']]) }}">{{ $sm['name'] }}</a>
+                                    <a class="cfgsidebar-item @if($cfgIsSelected($sm['url'])) active @endif" href="{{ route('device.legacy', ['device' => $device_id, 'tab' => $current_tab, 'vars' => $sm['url']]) }}">{{ $sm['name'] }}</a>
                                 @endforeach
                             </div>
                         </div>
@@ -196,7 +196,7 @@
                             </div>
                             <div class="cfgsidebar-items" id="{{ $groupId }}">
                                 @foreach ($items as $sm)
-                                    <a class="cfgsidebar-item @if($cfgIsSelected($sm['url'])) active @endif" href="{{ route('device', ['device' => $device_id, 'tab' => $current_tab, 'vars' => $sm['url']]) }}">{{ $sm['name'] }}</a>
+                                    <a class="cfgsidebar-item @if($cfgIsSelected($sm['url'])) active @endif" href="{{ route('device.legacy', ['device' => $device_id, 'tab' => $current_tab, 'vars' => $sm['url']]) }}">{{ $sm['name'] }}</a>
                                 @endforeach
                             </div>
                         </div>

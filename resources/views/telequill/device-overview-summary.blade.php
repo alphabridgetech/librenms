@@ -26,7 +26,7 @@
                 <text x="40" y="45">{{ $temp ? round($temp['value']) . '°' : '—' }}</text></svg>
             <b>{{ __('Temperature') }}</b><span>@if($temp){{ $temp['high'] ? __('limit') . ' ' . round($temp['high']) . ' °C' : '°C' }}@else{{ __('Not reported') }}@endif</span>
         </div>
-        <a class="tq-b-ring" href="{{ route('device', [$device->device_id, 'ports']) }}">
+        <a class="tq-b-ring" href="{{ route('device.legacy', [$device->device_id, 'ports']) }}">
             <svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" class="trk"/>
                 <circle cx="40" cy="40" r="34" class="val gold" stroke-dashoffset="{{ $ring($portsPct) }}"/>
                 <text x="40" y="45" class="sm">{{ $tq['ports']['up'] }}/{{ $tq['ports']['total'] }}</text></svg>
@@ -66,10 +66,10 @@
             <div class="tq-b-head"><h3>{{ __('Traffic') }}</h3>
                 <div class="tq-b-range">
                     @foreach(array_keys(\App\Services\TelequillDeviceSummary::RANGES) as $r)
-                        <a href="{{ route('device', [$device->device_id, 'overview']) }}?range={{ $r }}" class="{{ $tq['range'] === $r ? 'on' : '' }}">{{ $r }}</a>
+                        <a href="{{ route('device.legacy', [$device->device_id, 'overview']) }}?range={{ $r }}" class="{{ $tq['range'] === $r ? 'on' : '' }}">{{ $r }}</a>
                     @endforeach
                 </div></div>
-            <a href="{{ route('device', [$device->device_id, 'graphs']) }}" class="tq-b-graphimg">{!! $tq['traffic'] !!}</a>
+            <a href="{{ route('device.legacy', [$device->device_id, 'graphs']) }}" class="tq-b-graphimg">{!! $tq['traffic'] !!}</a>
         </div>
 
         <div class="tq-b-card">
@@ -94,13 +94,13 @@
                     @endforeach
                 </table>
             @endif
-            <a class="tq-b-more" href="{{ route('device', [$device->device_id, 'health']) }}">{{ __('All sensors') }} ›</a>
+            <a class="tq-b-more" href="{{ route('device.legacy', [$device->device_id, 'health']) }}">{{ __('All sensors') }} ›</a>
         </div>
     </div>
 
     @if(count($tq['events']))
         <div class="tq-b-card">
-            <div class="tq-b-head"><h3>{{ __('Activity') }}</h3><a class="tq-b-more" href="{{ route('device', [$device->device_id, 'logs']) }}">{{ __('Open event log') }} ›</a></div>
+            <div class="tq-b-head"><h3>{{ __('Activity') }}</h3><a class="tq-b-more" href="{{ route('device.legacy', [$device->device_id, 'logs']) }}">{{ __('Open event log') }} ›</a></div>
             <div class="tq-b-tl">
                 @foreach($tq['events'] as $e)
                     <div class="{{ $e['class'] }}" title="{{ $e['full'] }}"><span class="msg">{{ $e['message'] }}</span><span class="tm">{{ \Illuminate\Support\Carbon::parse($e['time'])->format('d M H:i') }}</span></div>

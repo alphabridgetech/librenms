@@ -18,7 +18,7 @@ class JenkinsTestController extends Controller
     {
         return view('jenkins.index', [
             'configured' => $this->configured(),
-            'jenkinsUrl' => config('services.jenkins.url'),
+            'jenkinsUrl' => config('telequill.jenkins.url'),
         ]);
     }
 
@@ -186,13 +186,13 @@ class JenkinsTestController extends Controller
     #------------------------------------------------------------
     private function configured(): bool
     {
-        return config('services.jenkins.url') && config('services.jenkins.user') && config('services.jenkins.token');
+        return config('telequill.jenkins.url') && config('telequill.jenkins.user') && config('telequill.jenkins.token');
     }
 
     private function jenkins(): PendingRequest
     {
-        return Http::baseUrl(rtrim(config('services.jenkins.url'), '/'))
-            ->withBasicAuth(config('services.jenkins.user'), config('services.jenkins.token'))
+        return Http::baseUrl(rtrim(config('telequill.jenkins.url'), '/'))
+            ->withBasicAuth(config('telequill.jenkins.user'), config('telequill.jenkins.token'))
             ->acceptJson()
             ->timeout(15);
     }
@@ -230,7 +230,7 @@ class JenkinsTestController extends Controller
         try {
             return response()->json($fn());
         } catch (ConnectionException $e) {
-            return response()->json(['error' => 'Cannot reach Jenkins at ' . config('services.jenkins.url')], 502);
+            return response()->json(['error' => 'Cannot reach Jenkins at ' . config('telequill.jenkins.url')], 502);
         } catch (\Illuminate\Http\Client\RequestException $e) {
             $code = $e->response->status();
             $msg = match ($code) {

@@ -1,0 +1,42 @@
+<?php
+
+/*
+ * Telequill settings that come from the environment (.env or the container env file).
+ * Settings an admin changes in the web UI (SSH/SNMP defaults, TFTP server, chatbot)
+ * live in the LibreNMS settings instead: see resources/definitions/telequill_config_definitions.json
+ * and App\Services\TelequillDefaults.
+ *
+ * This file is Telequill's own, so pulling LibreNMS never touches it.
+ */
+
+return [
+    /*
+     * Where the app reaches its own web server from the server side (chatbot API calls).
+     * Inside the docker container that is the container's own port 8000.
+     */
+    'internal_url' => env('TELEQUILL_INTERNAL_URL', 'http://127.0.0.1:8000'),
+
+    /*
+     * Folder with the Ansible inventory, host files and playbooks used to configure switches.
+     */
+    'ansible_dir' => env('TELEQUILL_ANSIBLE_DIR', base_path('librenms-ansible-inventory-plugin')),
+
+    /*
+     * Gemini fallback for the chatbot when no key is saved in Settings > AI Chatbot.
+     */
+    'chatbot' => [
+        'key' => env('CHATBOT_API_KEY'),
+        'endpoint' => env('CHATBOT_ENDPOINT'),
+        'model' => env('CHATBOT_MODEL'),
+    ],
+
+    /*
+     * Jenkins test runner page (/jenkins). Use an API token, not the password.
+     * From inside the docker container the host's Jenkins is the docker gateway, http://172.17.0.1:8080
+     */
+    'jenkins' => [
+        'url' => env('JENKINS_URL', 'http://172.17.0.1:8080'),
+        'user' => env('JENKINS_USER'),
+        'token' => env('JENKINS_TOKEN'),
+    ],
+];

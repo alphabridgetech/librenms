@@ -68,7 +68,7 @@
                             <span>{{ count($items) }} {{ count($items) === 1 ? 'setting' : 'settings' }}</span>
                         </div>
                         @foreach($items as $sm)
-                            <a class="tqc-item {{ $cfgIsSelected($sm['url']) ? 'on' : '' }}" href="{{ route('device', ['device' => $device_id, 'tab' => $current_tab, 'vars' => $sm['url']]) }}">
+                            <a class="tqc-item {{ $cfgIsSelected($sm['url']) ? 'on' : '' }}" href="{{ route('device.legacy', ['device' => $device_id, 'tab' => $current_tab, 'vars' => $sm['url']]) }}">
                                 <span>{{ $sm['name'] }}</span><i class="fa fa-angle-right" aria-hidden="true"></i>
                             </a>
                         @endforeach

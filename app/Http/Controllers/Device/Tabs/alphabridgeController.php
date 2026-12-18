@@ -76,8 +76,8 @@ class alphabridgeController implements DeviceTab
         // Define the Ansible command properly
         $process = new Process([
             'ansible-playbook',
-            '-i', '/opt/librenms/librenms-ansible-inventory-plugin/hosts.yml',
-            '/opt/librenms/librenms-ansible-inventory-plugin/vlan_config.yml',
+            '-i', \App\Services\TelequillDefaults::ansiblePath('hosts.yml'),
+            \App\Services\TelequillDefaults::ansiblePath('vlan_config.yml'),
             '-e', "vlan_id=$vlanId mode=$mode interface=$interface pvid=$pvid","-vvv"
         ]);
 
