@@ -648,8 +648,6 @@
                         <li><a href="{{ route('alert-stats') }}"><i class="fa fa-bar-chart fa-fw fa-lg"
                                                                       aria-hidden="true"></i> {{ __('Statistics') }}</a></li>
                         @endcan
-                        <li><a href="{{ route('alerts.archive.index') }}"><i class="fa fa-archive fa-fw fa-lg"
-                                                                aria-hidden="true"></i> {{ __('Alarm History Archive') }}</a></li>
                         @if($show_alert_divider)
                         <li role="presentation" class="divider"></li>
                         @endif
