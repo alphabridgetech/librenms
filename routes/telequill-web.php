@@ -27,6 +27,7 @@ use App\Http\Controllers\PortStatusAlertController;
 use App\Http\Controllers\SfpInventoryController;
 use App\Http\Controllers\SystemBulkUploadController;
 use App\Http\Controllers\Table;
+use App\Http\Controllers\Telequill\DeviceAutoDiscoveryController as TelequillDeviceAutoDiscoveryController;
 use App\Http\Controllers\Telequill\Table\EventlogController as TelequillEventlogController;
 use App\Http\Controllers\Telequill\AlertRuleController;
 use App\Http\Controllers\Telequill\AlertsApiController;
@@ -210,6 +211,10 @@ Route::middleware(['auth'])->group(function (): void {
     // Telequill's own legacy pages (LibreNMS removed its catch-all LegacyController)
     Route::any('{page}/{vars?}', LegacyPageController::class)
         ->whereIn('page', ['addbulkhost', 'ajax_csv_template', 'telequill_chatbot'])->where('vars', '.*')->name('telequill.legacy');
+    // Devices > Auto Discovery: scan a subnet and add the devices found, like the first run page
+    Route::get('/auto-discovery', [TelequillDeviceAutoDiscoveryController::class, 'index'])->name('telequill.auto-discovery');
+    Route::post('/auto-discovery/scan', [TelequillDeviceAutoDiscoveryController::class, 'scan'])->name('telequill.auto-discovery.scan');
+
     // before delhost/{vars?}, which would otherwise catch delhost/bulk
     Route::post('/delhost/bulk', DeviceBulkDeleteController::class)->middleware('can:admin')->name('delhost.bulk');
     Route::any('delhost/{vars?}', LegacyPageController::class)

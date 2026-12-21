@@ -194,6 +194,10 @@
                         @can('device.create')
                         <li><a href="{{ route('device.add') }}"><i class="fa fa-plus fa-fw fa-lg"
                                                               aria-hidden="true"></i> {{ __('Add Device') }}</a></li>
+                        @can('settings.update')
+                        <li><a href="{{ route('telequill.auto-discovery') }}"><i class="fa fa-search-plus fa-fw fa-lg"
+                                                              aria-hidden="true"></i> {{ __('Auto Discovery') }}</a></li>
+                        @endcan
                         <li><a href="{{ route('addhost.ip') }}"><i class="fa fa-plus fa-fw fa-lg "
                                                               aria-hidden="true"></i> {{ __('Push Configuration') }}</a></li>
                         <li><a href="{{ route('addhost.template') }}"><i class="fa fa-file-code-o fa-fw fa-lg "
