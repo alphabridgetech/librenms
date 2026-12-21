@@ -20,6 +20,13 @@
             "default": "Telequill",
             "type": "text"
         },
+        "enable_syslog": {
+            "default": true,
+            "type": "boolean",
+            "group": "webui",
+            "section": "menu",
+            "order": 2
+        },
         "title_image": {
             "default": "images/telequill_title.png",
             "group": "webui",
