@@ -20,6 +20,13 @@
             "default": "Telequill",
             "type": "text"
         },
+        "title_image": {
+            "default": "images/telequill_title.png",
+            "group": "webui",
+            "section": "style",
+            "order": 3,
+            "type": "text"
+        },
         "default_snmp.enabled": {
             "default": false,
             "group": "default_snmp",
