@@ -236,10 +236,10 @@ Route::middleware(['auth'])->group(function (): void {
         Route::get('/port-status-alerts-api', [PortStatusAlertController::class, 'apiOpen']);
 
         Route::prefix('table')->group(function (): void {
-            Route::post('eventlog/forward', [TelequillEventlogController::class, 'forward'])->name('ajax.eventlog.forward');
-            Route::post('eventlog/forward/test', [TelequillEventlogController::class, 'testForward'])->name('ajax.eventlog.forward.test');
-            Route::post('eventlog/forward-snmptrap', [TelequillEventlogController::class, 'forwardSnmpTrap'])->name('ajax.eventlog.forward-snmptrap');
-            Route::post('eventlog/forward-snmptrap/test', [TelequillEventlogController::class, 'testForwardSnmpTrap'])->name('ajax.eventlog.forward-snmptrap.test');
+            Route::post('eventlog/forward', [TelequillEventlogController::class, 'forward'])->middleware('can:admin')->name('ajax.eventlog.forward');
+            Route::post('eventlog/forward/test', [TelequillEventlogController::class, 'testForward'])->middleware('can:admin')->name('ajax.eventlog.forward.test');
+            Route::post('eventlog/forward-snmptrap', [TelequillEventlogController::class, 'forwardSnmpTrap'])->middleware('can:admin')->name('ajax.eventlog.forward-snmptrap');
+            Route::post('eventlog/forward-snmptrap/test', [TelequillEventlogController::class, 'testForwardSnmpTrap'])->middleware('can:admin')->name('ajax.eventlog.forward-snmptrap.test');
             Route::get('eventlog/export', [TelequillEventlogController::class, 'export']);
             Route::post('sfp-inventory', Table\SfpInventoryController::class)->name('table.sfp-inventory');
             Route::get('sfp-inventory/export', [Table\SfpInventoryController::class, 'export'])->name('table.sfp-inventory.export');

@@ -59,6 +59,40 @@ class TelequillViewServiceProvider extends ServiceProvider
             $factory->startPush('scripts', view('telequill.partials.alert-sound')->render());
         });
 
+        // Event Log page: Syslog Forwarding and SNMP Trap Forwarding buttons, for admins
+        View::composer('logs.eventlog', function (\Illuminate\View\View $view): void {
+            if (! request()->user()?->can('admin')) {
+                return;
+            }
+
+            $view->getFactory()->startPush('scripts', view('telequill.partials.eventlog-forwarding', [
+                'forwarders' => [
+                    [
+                        'id' => 'forwardSyslog',
+                        'field' => 'syslog',
+                        'title' => __('Configure Eventlog Syslog Forwarding'),
+                        'help' => __('Enter the IP address(es)/hostname(s) (separated by commas) and port of your external Syslog server(s). Once saved, all new event log entries will be forwarded to all configured servers automatically in real-time.'),
+                        'host_label' => __('Syslog Server IP(s) / Hostname(s)'),
+                        'host' => LibrenmsConfig::get('eventlog_forward_syslog_host', ''),
+                        'port' => LibrenmsConfig::get('eventlog_forward_syslog_port', 514),
+                        'save_url' => route('ajax.eventlog.forward'),
+                        'test_url' => route('ajax.eventlog.forward.test'),
+                    ],
+                    [
+                        'id' => 'forwardSnmpTrap',
+                        'field' => 'snmptrap',
+                        'title' => __('Configure SNMP Trap Forwarding'),
+                        'help' => __('Enter the IP address(es)/hostname(s) (separated by commas) and port of your external SNMP Trap server(s)/receiver(s). Once saved, all incoming SNMP traps will be forwarded to all configured servers automatically in real-time.'),
+                        'host_label' => __('SNMP Trap Server IP(s) / Hostname(s)'),
+                        'host' => LibrenmsConfig::get('snmptrap_forward_host', ''),
+                        'port' => LibrenmsConfig::get('snmptrap_forward_port', 162),
+                        'save_url' => route('ajax.eventlog.forward-snmptrap'),
+                        'test_url' => route('ajax.eventlog.forward-snmptrap.test'),
+                    ],
+                ],
+            ])->render());
+        });
+
         // a dashboard without widgets starts with the Telequill overview instead of one placeholder
         View::composer('overview.default', function (\Illuminate\View\View $view): void {
             $widgets = $view->getData()['dash_config'] ?? null;
