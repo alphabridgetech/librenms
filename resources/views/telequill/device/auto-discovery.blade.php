@@ -9,7 +9,7 @@
 @section('title', __('Auto Discovery'))
 
 @section('content')
-    <div class="container tw:max-w-3xl!" x-data="telequillAutoDiscovery(@js($config))" x-cloak @beforeunload.window="(scan.running || adding.running) && $event.preventDefault()">
+    <div class="container tw:max-w-3xl!" x-data="telequillAutoDiscovery(@js($config))" x-cloak @beforeunload.window="(scan.running || addProgress.running) && $event.preventDefault()">
         <x-panel class="tw:mt-2">
             <x-slot name="heading">
                 <div class="tw:flex tw:items-center tw:justify-between tw:gap-4">
@@ -165,7 +165,7 @@
                         <template x-for="host in scan.hosts" :key="host.ip">
                             <li class="tw:flex tw:items-center tw:gap-3 tw:px-4 tw:py-3 tw:border-b tw:last:border-b-0 tw:border-gray-100 tw:dark:border-dark-gray-300 tw:animate-[fadeIn_0.4s_ease-out]">
                                 <input type="checkbox" class="tw:m-0! tw:flex-none" x-show="host.outcome === 'Found'" x-model="host.selected"
-                                       :disabled="adding.running" :aria-label="@js(__('Add')) + ' ' + host.ip">
+                                       :disabled="addProgress.running" :aria-label="@js(__('Add')) + ' ' + host.ip">
                                 <div class="tw:w-8 tw:h-8 tw:flex-none tw:flex tw:items-center tw:justify-center">
                                     <template x-if="host.device?.logo">
                                         <img :src="host.device.logo" alt="" class="tw:max-w-8 tw:max-h-8">
@@ -218,11 +218,21 @@
                             <x-first-run.callout type="danger" x-show="scan.error"><span x-text="scan.error"></span></x-first-run.callout>
                             <x-first-run.callout type="warning" x-show="! scan.error && scan.stopped">{{ __('first_run.scan.stopped') }}</x-first-run.callout>
                             {{-- the scan added nothing: ask before adding the devices found --}}
-                            <x-first-run.callout type="warning" x-show="! scan.error && pendingCount() > 0 && ! adding.running">
+                            <x-first-run.callout type="warning" x-show="! scan.error && pendingCount() > 0 && ! addProgress.running">
                                 <strong x-text="trans(@js(__('Found :count new device.|Found :count new devices.')), pendingCount())"></strong>
                                 <span x-text="selectedCount() === pendingCount() ? @js(__('Add all of them?')) : trans(@js(__(':count of them are ticked. Add them?')), selectedCount())"></span>
+                                {{-- SSH login for the Configuration tab, given to every device added --}}
+                                <div class="tw:mt-3">
+                                    <div class="tw:font-semibold">{{ __('SSH Login') }} <span class="tw:font-normal">({{ __('optional') }})</span></div>
+                                    <div class="tw:text-sm">{{ __('Used by the Configuration tab to log in to the switches. Without it they can be monitored but not configured; you can also add it later in the device settings.') }}</div>
+                                    <div class="tw:grid tw:grid-cols-1 tw:sm:grid-cols-2 tw:gap-2 tw:mt-2 tw:max-w-lg">
+                                        <input type="text" class="form-control input-sm" x-model="ssh.user" autocomplete="off" placeholder="{{ __('SSH User') }}" aria-label="{{ __('SSH User') }}">
+                                        <input type="password" class="form-control input-sm" x-model="ssh.pass" autocomplete="new-password" placeholder="{{ __('SSH Password') }}" aria-label="{{ __('SSH Password') }}">
+                                    </div>
+                                    <div class="tw:text-sm tw:text-red-700 tw:mt-1" x-show="! sshComplete()">{{ __('Enter both the SSH user and password, or neither.') }}</div>
+                                </div>
                                 <div class="tw:flex tw:flex-wrap tw:gap-2 tw:mt-3">
-                                    <button type="button" class="btn btn-primary btn-sm" @click="addSelected()" :disabled="selectedCount() === 0">
+                                    <button type="button" class="btn btn-primary btn-sm" @click="addSelected()" :disabled="selectedCount() === 0 || ! sshComplete()">
                                         <i class="fa-solid fa-plus tw:mr-1" aria-hidden="true"></i>
                                         <span x-text="selectedCount() === pendingCount() ? trans(@js(__('Yes, add all :count|Yes, add all :count')), selectedCount()) : trans(@js(__('Add :count selected|Add :count selected')), selectedCount())"></span>
                                     </button>
@@ -230,11 +240,11 @@
                                             x-text="selectedCount() === pendingCount() ? @js(__('Untick all')) : @js(__('Tick all'))"></button>
                                 </div>
                             </x-first-run.callout>
-                            <x-first-run.callout type="info" x-show="adding.running">
+                            <x-first-run.callout type="info" x-show="addProgress.running">
                                 <i class="fa-solid fa-spinner fa-spin tw:mr-1" aria-hidden="true"></i>
-                                <span x-text="@js(__('Adding devices… :done / :total')).replace(':done', adding.done).replace(':total', adding.total)"></span>
+                                <span x-text="@js(__('Adding devices… :done / :total')).replace(':done', addProgress.done).replace(':total', addProgress.total)"></span>
                             </x-first-run.callout>
-                            <x-first-run.callout type="success" x-show="! scan.error && ! adding.running && scan.counts.added > 0">
+                            <x-first-run.callout type="success" x-show="! scan.error && ! addProgress.running && scan.counts.added > 0">
                                 <strong x-text="trans(@js(__('Added :count device.|Added :count devices.')), scan.counts.added)"></strong> {{ __('first_run.scan.discovering') }}
                             </x-first-run.callout>
                             <x-first-run.callout type="info" x-show="! scan.error && ! scan.stopped && scan.seconds !== null && scan.counts.found === 0 && scan.counts.added === 0">
@@ -275,7 +285,7 @@
                         <button type="button" class="btn btn-default" x-show="step === 1" @click="step = 0">
                             <i class="fa-solid fa-key tw:mr-1" aria-hidden="true"></i> {{ __('SNMP credentials') }}
                         </button>
-                        <button type="button" class="btn btn-default" x-show="step === 2 && ! scan.running && ! adding.running" @click="step = 1">
+                        <button type="button" class="btn btn-default" x-show="step === 2 && ! scan.running && ! addProgress.running" @click="step = 1">
                             <i class="fa-solid fa-arrow-left tw:mr-1" aria-hidden="true"></i> {{ __('first_run.scan.change_networks') }}
                         </button>
                     </div>
@@ -337,7 +347,8 @@
                 networkInput: '',
                 scan: null,
                 controller: null,
-                adding: {running: false, done: 0, total: 0},
+                addProgress: {running: false, done: 0, total: 0},
+                ssh: {user: '', pass: ''}, // SSH login given to every device added, for its Ansible inventory file
 
                 init() {
                     this.scan = this.newScan();
@@ -703,6 +714,11 @@
                     return this.pendingHosts().filter(host => host.selected).length;
                 },
 
+                // the SSH login is optional, but the user and the password go together
+                sshComplete() {
+                    return (this.ssh.user.trim() === '') === (this.ssh.pass === '');
+                },
+
                 setSelected(selected) {
                     this.pendingHosts().forEach(host => host.selected = selected);
                 },
@@ -710,17 +726,17 @@
                 // add the ticked hosts a few per request, each row shows its result
                 async addSelected() {
                     const hosts = this.pendingHosts().filter(host => host.selected);
-                    if (hosts.length === 0) {
+                    if (hosts.length === 0 || ! this.sshComplete()) {
                         return;
                     }
 
-                    this.adding = {running: true, done: 0, total: hosts.length};
+                    this.addProgress = {running: true, done: 0, total: hosts.length};
                     hosts.forEach(host => host.outcome = 'Adding');
 
                     for (let start = 0; start < hosts.length; start += this.config.add_batch) {
                         const batch = hosts.slice(start, start + this.config.add_batch);
                         try {
-                            const response = await this.post(this.config.urls.add, {hosts: batch.map(host => host.host)});
+                            const response = await this.post(this.config.urls.add, {hosts: batch.map(host => host.host), ssh_user: this.ssh.user.trim(), ssh_pass: this.ssh.pass});
                             const data = await response.json().catch(() => ({message: response.statusText}));
                             if (! response.ok) {
                                 throw new Error(data.errors ? Object.values(data.errors).flat().join(' ') : data.message);
@@ -743,10 +759,10 @@
                                 this.scan.counts.found--;
                             });
                         }
-                        this.adding.done = Math.min(start + batch.length, hosts.length);
+                        this.addProgress.done = Math.min(start + batch.length, hosts.length);
                     }
 
-                    this.adding.running = false;
+                    this.addProgress.running = false;
                 },
 
                 outcomeLabel(outcome) {

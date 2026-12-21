@@ -8,6 +8,7 @@ use App\Http\Controllers\FirstRunController;
 use App\Jobs\AddScannedHost;
 use App\Models\Device;
 use App\Models\Secret;
+use App\Services\TelequillAnsibleInventory;
 use App\Services\TelequillProbeScanner;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -146,6 +147,8 @@ class DeviceAutoDiscoveryController extends FirstRunController
             'hosts.*.secret_id' => ['nullable', 'integer'],
             'hosts.*.snmp_version' => ['nullable', 'in:v1,v2c,v3'],
             'hosts.*.pingable' => ['boolean'],
+            'ssh_user' => ['nullable', 'string', 'max:255', 'required_with:ssh_pass'],
+            'ssh_pass' => ['nullable', 'string', 'max:255', 'required_with:ssh_user'],
         ]);
 
         // only a default SNMP credential, the scan tries no other
@@ -176,6 +179,12 @@ class DeviceAutoDiscoveryController extends FirstRunController
             } catch (Throwable $exception) {
                 Log::error("Auto discovery failed to add {$host['ip']}: " . $exception->getMessage(), ['exception' => $exception]);
                 $result = new AddFoundDeviceResult(DeviceAddOutcome::Error, $exception->getMessage());
+            }
+
+            // the SSH login and Ansible inventory file the Configuration tab needs, as on the Add Device page
+            if ($result->added() && $result->device instanceof Device && ! empty($validated['ssh_user']) && ! empty($validated['ssh_pass'])) {
+                $result->device->forceFill(['ssh_user' => $validated['ssh_user'], 'ssh_pass' => $validated['ssh_pass']])->save();
+                TelequillAnsibleInventory::sync($result->device);
             }
 
             $results[] = $this->outcomeLine($host['ip'], $result);

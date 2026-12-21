@@ -75,6 +75,17 @@ final class TelequillDeviceAutoDiscoveryTest extends DBTestCase
             ->assertJsonValidationErrors('hosts');
     }
 
+    #[TestDox('An SSH password without a user is refused before any host is added')]
+    public function testAddRefusesHalfSshLogin(): void
+    {
+        $admin = User::factory()->admin()->create(['enabled' => true]);
+
+        $this->actingAs($admin)->postJson(route('telequill.auto-discovery.add'), ['hosts' => [['ip' => '192.0.2.10', 'pingable' => true]], 'ssh_pass' => 'secret'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('ssh_user');
+        $this->assertDatabaseMissing('devices', ['hostname' => '192.0.2.10']);
+    }
+
     #[TestDox('A read-only user cannot open the page, scan or add')]
     public function testReadOnlyUserIsRefused(): void
     {
