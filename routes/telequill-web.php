@@ -214,6 +214,7 @@ Route::middleware(['auth'])->group(function (): void {
     // Devices > Auto Discovery: scan a subnet and add the devices found, like the first run page
     Route::get('/auto-discovery', [TelequillDeviceAutoDiscoveryController::class, 'index'])->name('telequill.auto-discovery');
     Route::post('/auto-discovery/scan', [TelequillDeviceAutoDiscoveryController::class, 'scan'])->name('telequill.auto-discovery.scan');
+    Route::post('/auto-discovery/add', [TelequillDeviceAutoDiscoveryController::class, 'add'])->name('telequill.auto-discovery.add');
 
     // before delhost/{vars?}, which would otherwise catch delhost/bulk
     Route::post('/delhost/bulk', DeviceBulkDeleteController::class)->middleware('can:admin')->name('delhost.bulk');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LibreNMS\Tests\Feature;
 
 use App\Facades\LibrenmsConfig;
+use App\Http\Controllers\Telequill\DeviceAutoDiscoveryController;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use LibreNMS\Tests\DBTestCase;
@@ -51,12 +52,36 @@ final class TelequillDeviceAutoDiscoveryTest extends DBTestCase
         $this->assertSame(['10.0.0.0/24'], LibrenmsConfig::get('nets'));
     }
 
-    #[TestDox('A read-only user cannot open the page or scan')]
+    #[TestDox('Adding refuses an SNMP credential that is not a default one, so nothing is added with it')]
+    public function testAddRefusesOtherCredential(): void
+    {
+        $admin = User::factory()->admin()->create(['enabled' => true]);
+        LibrenmsConfig::persist('snmp.default_credentials', []);
+
+        $this->actingAs($admin)->postJson(route('telequill.auto-discovery.add'), ['hosts' => [['ip' => '192.0.2.10', 'secret_id' => 5, 'snmp_version' => 'v2c']]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('hosts.0.secret_id');
+        $this->assertDatabaseMissing('devices', ['hostname' => '192.0.2.10']);
+    }
+
+    #[TestDox('Adding takes at most one batch of hosts per request')]
+    public function testAddRejectsOversizedBatch(): void
+    {
+        $admin = User::factory()->admin()->create(['enabled' => true]);
+        $hosts = array_map(fn (int $last): array => ['ip' => "192.0.2.$last"], range(1, DeviceAutoDiscoveryController::ADD_BATCH + 1));
+
+        $this->actingAs($admin)->postJson(route('telequill.auto-discovery.add'), ['hosts' => $hosts])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('hosts');
+    }
+
+    #[TestDox('A read-only user cannot open the page, scan or add')]
     public function testReadOnlyUserIsRefused(): void
     {
         $user = User::factory()->read()->create(['enabled' => true]);
 
         $this->actingAs($user)->get(route('telequill.auto-discovery'))->assertForbidden();
         $this->actingAs($user)->postJson(route('telequill.auto-discovery.scan'), ['networks' => ['192.0.2.0/30']])->assertForbidden();
+        $this->actingAs($user)->postJson(route('telequill.auto-discovery.add'), ['hosts' => [['ip' => '192.0.2.10']]])->assertForbidden();
     }
 }

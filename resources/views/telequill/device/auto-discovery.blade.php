@@ -1,6 +1,7 @@
 {{--
     Telequill: Devices > Auto Discovery. Based on LibreNMS resources/views/first-run/index.blade.php
-    (scan a subnet, list and add the devices found), without the welcome step and the first run finish.
+    without the welcome step and the first run finish. The scan only lists the devices found, the page then
+    asks to add them all (or the ones still ticked) and adds them in batches.
     Served by App\Http\Controllers\Telequill\DeviceAutoDiscoveryController.
 --}}
 @extends('layouts.librenmsv1')
@@ -8,7 +9,7 @@
 @section('title', __('Auto Discovery'))
 
 @section('content')
-    <div class="container tw:max-w-3xl!" x-data="telequillAutoDiscovery(@js($config))" x-cloak @beforeunload.window="scan.running && $event.preventDefault()">
+    <div class="container tw:max-w-3xl!" x-data="telequillAutoDiscovery(@js($config))" x-cloak @beforeunload.window="(scan.running || adding.running) && $event.preventDefault()">
         <x-panel class="tw:mt-2">
             <x-slot name="heading">
                 <div class="tw:flex tw:items-center tw:justify-between tw:gap-4">
@@ -117,7 +118,7 @@
                 <section x-show="step === 1">
                     <h2 class="tw:text-xl tw:font-semibold tw:text-gray-900 tw:dark:text-dark-white-100 tw:mt-0 tw:mb-1 tw:outline-none" x-ref="heading1" tabindex="-1">{{ __('first_run.networks.heading') }}</h2>
                     <p class="tw:text-gray-600 tw:dark:text-dark-white-300 tw:mb-6 tw:text-pretty">
-                        {{ __('Enter the subnet to scan, for example the gateway with its mask: 192.168.1.1/24. A single IP address scans only that host. Devices that reply to SNMP with one of the credentials are added.') }}
+                        {{ __('Enter the subnet to scan, for example the gateway with its mask: 192.168.1.1/24. A single IP address scans only that host. The devices found are listed first, you choose which to add.') }}
                     </p>
 
                     <div class="form-group tw:mb-0" :class="(errorFor('networks') || tooLarge) && 'has-error'">
@@ -163,6 +164,8 @@
                     <ul class="tw:rounded-lg tw:border tw:border-gray-200 tw:dark:border-dark-gray-200 tw:max-h-96 tw:overflow-y-auto tw:p-0 tw:m-0 tw:list-none" aria-live="polite" x-show="scan.hosts.length > 0">
                         <template x-for="host in scan.hosts" :key="host.ip">
                             <li class="tw:flex tw:items-center tw:gap-3 tw:px-4 tw:py-3 tw:border-b tw:last:border-b-0 tw:border-gray-100 tw:dark:border-dark-gray-300 tw:animate-[fadeIn_0.4s_ease-out]">
+                                <input type="checkbox" class="tw:m-0! tw:flex-none" x-show="host.outcome === 'Found'" x-model="host.selected"
+                                       :disabled="adding.running" :aria-label="@js(__('Add')) + ' ' + host.ip">
                                 <div class="tw:w-8 tw:h-8 tw:flex-none tw:flex tw:items-center tw:justify-center">
                                     <template x-if="host.device?.logo">
                                         <img :src="host.device.logo" alt="" class="tw:max-w-8 tw:max-h-8">
@@ -172,6 +175,8 @@
                                             'fa-circle-check tw:text-sky-600 tw:dark:text-sky-400': host.outcome === 'Known',
                                             'fa-circle-exclamation tw:text-red-600 tw:dark:text-red-400': host.outcome === 'Error',
                                             'fa-server tw:text-green-600': host.outcome === 'Added',
+                                            'fa-magnifying-glass tw:text-amber-600 tw:dark:text-amber-400': host.outcome === 'Found',
+                                            'fa-spinner fa-spin tw:text-gray-500': host.outcome === 'Adding',
                                         }"></i>
                                     </template>
                                 </div>
@@ -192,6 +197,8 @@
                                           'tw:bg-green-100 tw:text-green-800 tw:dark:bg-green-950 tw:dark:text-green-300': host.outcome === 'Added',
                                           'tw:bg-sky-100 tw:text-sky-800 tw:dark:bg-sky-950 tw:dark:text-sky-300': host.outcome === 'Known',
                                           'tw:bg-red-100 tw:text-red-800 tw:dark:bg-red-950 tw:dark:text-red-300': host.outcome === 'Error',
+                                          'tw:bg-amber-100 tw:text-amber-800 tw:dark:bg-amber-950 tw:dark:text-amber-300': host.outcome === 'Found',
+                                          'tw:bg-gray-100 tw:text-gray-700 tw:dark:bg-dark-gray-300 tw:dark:text-dark-white-200': host.outcome === 'Adding',
                                       }"
                                       x-text="outcomeLabel(host.outcome)"></span>
                             </li>
@@ -210,10 +217,27 @@
                         <div role="status">
                             <x-first-run.callout type="danger" x-show="scan.error"><span x-text="scan.error"></span></x-first-run.callout>
                             <x-first-run.callout type="warning" x-show="! scan.error && scan.stopped">{{ __('first_run.scan.stopped') }}</x-first-run.callout>
-                            <x-first-run.callout type="success" x-show="! scan.error && ! scan.stopped && scan.seconds !== null && scan.counts.added > 0">
-                                <strong x-text="summaryText()"></strong> {{ __('first_run.scan.discovering') }}
+                            {{-- the scan added nothing: ask before adding the devices found --}}
+                            <x-first-run.callout type="warning" x-show="! scan.error && pendingCount() > 0 && ! adding.running">
+                                <strong x-text="trans(@js(__('Found :count new device.|Found :count new devices.')), pendingCount())"></strong>
+                                <span x-text="selectedCount() === pendingCount() ? @js(__('Add all of them?')) : trans(@js(__(':count of them are ticked. Add them?')), selectedCount())"></span>
+                                <div class="tw:flex tw:flex-wrap tw:gap-2 tw:mt-3">
+                                    <button type="button" class="btn btn-primary btn-sm" @click="addSelected()" :disabled="selectedCount() === 0">
+                                        <i class="fa-solid fa-plus tw:mr-1" aria-hidden="true"></i>
+                                        <span x-text="selectedCount() === pendingCount() ? trans(@js(__('Yes, add all :count|Yes, add all :count')), selectedCount()) : trans(@js(__('Add :count selected|Add :count selected')), selectedCount())"></span>
+                                    </button>
+                                    <button type="button" class="btn btn-default btn-sm" @click="setSelected(selectedCount() !== pendingCount())"
+                                            x-text="selectedCount() === pendingCount() ? @js(__('Untick all')) : @js(__('Tick all'))"></button>
+                                </div>
                             </x-first-run.callout>
-                            <x-first-run.callout type="info" x-show="! scan.error && ! scan.stopped && scan.seconds !== null && scan.counts.added === 0">
+                            <x-first-run.callout type="info" x-show="adding.running">
+                                <i class="fa-solid fa-spinner fa-spin tw:mr-1" aria-hidden="true"></i>
+                                <span x-text="@js(__('Adding devices… :done / :total')).replace(':done', adding.done).replace(':total', adding.total)"></span>
+                            </x-first-run.callout>
+                            <x-first-run.callout type="success" x-show="! scan.error && ! adding.running && scan.counts.added > 0">
+                                <strong x-text="trans(@js(__('Added :count device.|Added :count devices.')), scan.counts.added)"></strong> {{ __('first_run.scan.discovering') }}
+                            </x-first-run.callout>
+                            <x-first-run.callout type="info" x-show="! scan.error && ! scan.stopped && scan.seconds !== null && scan.counts.found === 0 && scan.counts.added === 0">
                                 <span x-text="summaryText()"></span>
                             </x-first-run.callout>
                         </div>
@@ -251,7 +275,7 @@
                         <button type="button" class="btn btn-default" x-show="step === 1" @click="step = 0">
                             <i class="fa-solid fa-key tw:mr-1" aria-hidden="true"></i> {{ __('SNMP credentials') }}
                         </button>
-                        <button type="button" class="btn btn-default" x-show="step === 2 && ! scan.running" @click="step = 1">
+                        <button type="button" class="btn btn-default" x-show="step === 2 && ! scan.running && ! adding.running" @click="step = 1">
                             <i class="fa-solid fa-arrow-left tw:mr-1" aria-hidden="true"></i> {{ __('first_run.scan.change_networks') }}
                         </button>
                     </div>
@@ -291,6 +315,8 @@
                 Added: @js(__('first_run.scan.added')),
                 Known: @js(__('first_run.scan.known')),
                 Error: @js(__('first_run.scan.error')),
+                Found: @js(__('Found')),
+                Adding: @js(__('Adding')),
             };
 
             return {
@@ -311,6 +337,7 @@
                 networkInput: '',
                 scan: null,
                 controller: null,
+                adding: {running: false, done: 0, total: 0},
 
                 init() {
                     this.scan = this.newScan();
@@ -335,7 +362,7 @@
                 },
 
                 newScan() {
-                    return {running: false, stopped: false, error: null, icmp: false, total: 0, done: 0, seconds: null, hosts: [], counts: {added: 0, known: 0, ping_only: 0, no_reply: 0, errors: 0}};
+                    return {running: false, stopped: false, error: null, icmp: false, total: 0, done: 0, seconds: null, hosts: [], counts: {found: 0, added: 0, known: 0, ping_only: 0, no_reply: 0, errors: 0}};
                 },
 
                 canGoTo(step) {
@@ -622,8 +649,8 @@
                         this.scan.done++;
                         this.scan.counts[this.counter(line.outcome)]++;
                         if (line.message !== undefined) {
-                            // newest first, so the latest is always in view
-                            this.scan.hosts.unshift({ip: line.ip, outcome: line.outcome, message: line.message, device: line.device ?? null});
+                            // newest first, so the latest is always in view; a host found is ticked to be added
+                            this.scan.hosts.unshift({ip: line.ip, outcome: line.outcome, message: line.message, device: line.device ?? null, host: line.host ?? null, selected: line.outcome === 'Found'});
                         }
                     }
                 },
@@ -633,13 +660,14 @@
                         return 'ping_only'; // pinged, so it replied to ping but not SNMP
                     }
 
-                    return {Added: 'added', Known: 'known', Error: 'errors'}[outcome] ?? 'no_reply';
+                    return {Found: 'found', Added: 'added', Known: 'known', Error: 'errors'}[outcome] ?? 'no_reply';
                 },
 
                 countsText() {
                     const counts = this.scan.counts;
                     return [
-                        this.trans(@js(__('first_run.scan.added_count')), counts.added),
+                        this.trans(@js(__(':count found|:count found')), counts.found),
+                        counts.added > 0 ? this.trans(@js(__('first_run.scan.added_count')), counts.added) : null,
                         counts.known > 0 ? this.trans(@js(__('first_run.scan.known_count')), counts.known) : null,
                         counts.errors > 0 ? this.trans(@js(__('first_run.scan.errors_count')), counts.errors) : null,
                     ].filter(Boolean).join(' · ');
@@ -661,6 +689,64 @@
                         : @js(__('first_run.scan.no_new'));
 
                     return text.replace(':duration', this.duration(this.scan.seconds));
+                },
+
+                pendingHosts() {
+                    return this.scan.hosts.filter(host => host.outcome === 'Found');
+                },
+
+                pendingCount() {
+                    return this.pendingHosts().length;
+                },
+
+                selectedCount() {
+                    return this.pendingHosts().filter(host => host.selected).length;
+                },
+
+                setSelected(selected) {
+                    this.pendingHosts().forEach(host => host.selected = selected);
+                },
+
+                // add the ticked hosts a few per request, each row shows its result
+                async addSelected() {
+                    const hosts = this.pendingHosts().filter(host => host.selected);
+                    if (hosts.length === 0) {
+                        return;
+                    }
+
+                    this.adding = {running: true, done: 0, total: hosts.length};
+                    hosts.forEach(host => host.outcome = 'Adding');
+
+                    for (let start = 0; start < hosts.length; start += this.config.add_batch) {
+                        const batch = hosts.slice(start, start + this.config.add_batch);
+                        try {
+                            const response = await this.post(this.config.urls.add, {hosts: batch.map(host => host.host)});
+                            const data = await response.json().catch(() => ({message: response.statusText}));
+                            if (! response.ok) {
+                                throw new Error(data.errors ? Object.values(data.errors).flat().join(' ') : data.message);
+                            }
+                            data.results.forEach(result => {
+                                const host = batch.find(candidate => candidate.ip === result.ip);
+                                if (host) {
+                                    host.outcome = result.outcome === 'Added' || result.outcome === 'Known' || result.outcome === 'Error' ? result.outcome : 'Error';
+                                    host.message = result.message ?? this.outcomeLabel(result.outcome);
+                                    host.device = result.device ?? null;
+                                    this.scan.counts[this.counter(host.outcome)]++;
+                                    this.scan.counts.found--;
+                                }
+                            });
+                        } catch (e) {
+                            batch.filter(host => host.outcome === 'Adding').forEach(host => {
+                                host.outcome = 'Error';
+                                host.message = e.message;
+                                this.scan.counts.errors++;
+                                this.scan.counts.found--;
+                            });
+                        }
+                        this.adding.done = Math.min(start + batch.length, hosts.length);
+                    }
+
+                    this.adding.running = false;
                 },
 
                 outcomeLabel(outcome) {
