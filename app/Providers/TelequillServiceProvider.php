@@ -163,6 +163,9 @@ class TelequillServiceProvider extends ServiceProvider
             foreach (TelequillLegacyApiController::OVERRIDES as $name) {
                 $routes->getByName($name)?->uses([TelequillLegacyApiController::class, $name]);
             }
+            // /eventlog: Telequill's page with the syslog and SNMP trap forwarding settings
+            // (includes/html/pages/eventlog.inc.php), not LibreNMS' Laravel event log page
+            $routes->getByName('eventlog')?->uses([Telequill\LegacyPageController::class, '__invoke'])->defaults('page', 'eventlog');
             $routes->refreshActionLookups();
         });
     }
