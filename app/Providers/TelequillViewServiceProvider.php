@@ -93,6 +93,11 @@ class TelequillViewServiceProvider extends ServiceProvider
             ])->render());
         });
 
+        // Add Device page: SSH login of the switch, for its Ansible inventory file (Configuration tab)
+        View::composer('device.add', function (\Illuminate\View\View $view): void {
+            $view->getFactory()->startPush('scripts', view('telequill.partials.add-device-ssh')->render());
+        });
+
         // a dashboard without widgets starts with the Telequill overview instead of one placeholder
         View::composer('overview.default', function (\Illuminate\View\View $view): void {
             $widgets = $view->getData()['dash_config'] ?? null;

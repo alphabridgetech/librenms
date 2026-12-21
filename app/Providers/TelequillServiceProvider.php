@@ -72,6 +72,8 @@ class TelequillServiceProvider extends ServiceProvider
         Controllers\Select\DeviceController::class => Telequill\Select\DeviceController::class,
         Controllers\Device\EditDeviceController::class => Telequill\Device\EditDeviceController::class,
         Requests\UpdateDeviceRequest::class => Requests\Telequill\UpdateDeviceRequest::class,
+        Controllers\Device\AddDeviceController::class => Telequill\Device\AddDeviceController::class,
+        Requests\StoreDeviceRequest::class => Requests\Telequill\StoreDeviceRequest::class,
         Requests\AlertRuleRequest::class => Requests\Telequill\AlertRuleRequest::class,
         AlertLogDetailParser::class => TelequillAlertLogDetailParser::class,
         Eventlog::class => TelequillEventlog::class,
