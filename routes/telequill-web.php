@@ -210,9 +210,10 @@ Route::middleware(['auth'])->group(function (): void {
     // Telequill's own legacy pages (LibreNMS removed its catch-all LegacyController)
     Route::any('{page}/{vars?}', LegacyPageController::class)
         ->whereIn('page', ['addbulkhost', 'ajax_csv_template', 'telequill_chatbot'])->where('vars', '.*')->name('telequill.legacy');
+    // before delhost/{vars?}, which would otherwise catch delhost/bulk
+    Route::post('/delhost/bulk', DeviceBulkDeleteController::class)->middleware('can:admin')->name('delhost.bulk');
     Route::any('delhost/{vars?}', LegacyPageController::class)
         ->defaults('page', 'delhost')->where('vars', '.*')->middleware('can:admin')->name('telequill.delhost');
-    Route::post('/delhost/bulk', DeviceBulkDeleteController::class)->middleware('can:admin')->name('delhost.bulk');
 
     // device Configuration tab; sub pages arrive as {vars} (ConfigurationController reads route('vars'))
     Route::match(['get', 'post'], 'device/{device}/configuration/{vars?}', [DeviceController::class, 'index'])
