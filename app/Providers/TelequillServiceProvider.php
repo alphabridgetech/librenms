@@ -22,6 +22,7 @@ use App\Models\TelequillEventlog;
 use App\Models\Transceiver;
 use App\Services\Snmptrap\TelequillTraps;
 use App\Services\TelequillAlertForwarder;
+use App\Services\TelequillAnsibleInventory;
 use App\Services\TelequillConfigRepository;
 use App\View\Components\Device\PageTabs;
 use App\View\Components\Device\TelequillEditTabs;
@@ -175,6 +176,18 @@ class TelequillServiceProvider extends ServiceProvider
         Transceiver::resolveRelationUsing('device', fn (Transceiver $transceiver) => $transceiver->belongsTo(Device::class, 'device_id', 'device_id'));
 
         Device::deleting(fn (Device $device) => $device->transceivers()->delete());
+
+        // every device gets its Ansible inventory file (Configuration tab), whichever way it was added:
+        // Add Device, Auto Discovery, the first run, LibreNMS' discovery, the API or lnms device:add
+        Device::created(fn (Device $device) => TelequillAnsibleInventory::syncQuietly($device));
+        Device::updated(function (Device $device): void {
+            if ($device->wasChanged('hostname') && is_file($old = TelequillAnsibleInventory::fileFor((string) $device->getOriginal('hostname')))) {
+                unlink($old); // the file is named after the hostname
+            }
+            if ($device->wasChanged(['hostname', 'ip', 'ssh_user', 'ssh_pass', 'os'])) {
+                TelequillAnsibleInventory::syncQuietly($device);
+            }
+        });
         Port::deleting(fn (Port $port) => $port->transceivers()->delete());
 
         AlertLog::created(fn (AlertLog $log) => TelequillAlertForwarder::alertLogCreated($log));

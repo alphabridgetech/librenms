@@ -679,3 +679,23 @@ Schedule::command('port:check-status-alerts')
     ->withoutOverlapping()
     ->appendOutputTo(config('log_dir', storage_path('logs')) . '/port_status_alerts.log');
 
+
+// Ansible inventory files (Configuration tab) for devices that have none, e.g. added before every device got one.
+// --all rewrites every device's file, e.g. after the default SSH login changed.
+Artisan::command('telequill:ansible-inventory {--all : Rewrite the files of every device, not only the missing ones}', function () {
+    /** @var Illuminate\Console\Command $this */
+    $written = 0;
+    foreach (\App\Models\Device::query()->orderBy('device_id')->cursor() as $device) {
+        if (! $this->option('all') && is_file(\App\Services\TelequillAnsibleInventory::file($device))) {
+            continue;
+        }
+        \App\Services\TelequillAnsibleInventory::sync($device);
+        if (is_file(\App\Services\TelequillAnsibleInventory::file($device))) {
+            $this->line("Wrote {$device->hostname}");
+            $written++;
+        } else {
+            $this->warn("No SSH login for {$device->hostname}: set the default SSH user and password in Settings > Default SNMP");
+        }
+    }
+    $this->info("$written inventory file(s) written.");
+})->purpose('Write the Ansible inventory files of devices that have none');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LibreNMS\Tests\Feature;
 
+use App\Facades\LibrenmsConfig;
 use App\Models\Device;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -13,8 +14,8 @@ use LibreNMS\Tests\DBTestCase;
 use PHPUnit\Framework\Attributes\TestDox;
 use Symfony\Component\Yaml\Yaml;
 
-#[TestDox('Telequill SSH login on the Add Device page')]
-final class TelequillAddDeviceSshTest extends DBTestCase
+#[TestDox('Telequill SSH login and Ansible inventory file of added devices')]
+final class TelequillDeviceInventoryTest extends DBTestCase
 {
     use DatabaseTransactions;
 
@@ -68,12 +69,49 @@ final class TelequillAddDeviceSshTest extends DBTestCase
         $this->assertSame('p:a#ss "x"', $host['ansible_password']);
     }
 
-    #[TestDox('A device added without an SSH login gets no inventory file')]
-    public function testNoSshLoginNoInventory(): void
+    #[TestDox('A device added without an SSH login gets an inventory file with the default SSH login')]
+    public function testNoSshLoginUsesDefault(): void
     {
+        LibrenmsConfig::set('default_snmp.ssh_user', 'default-user');
+        LibrenmsConfig::set('default_snmp.ssh_pass', 'default-pass');
+
         $this->store('198.51.100.23')->assertOk();
 
-        $this->assertFileDoesNotExist($this->ansibleDir . '/hosts/198.51.100.23.yml');
+        $host = $this->inventory('198.51.100.23');
+        $this->assertSame('default-user', $host['ansible_user']);
+        $this->assertSame('default-pass', $host['ansible_password']);
+    }
+
+    #[TestDox('A device added any other way (API, lnms, discovery) gets its inventory file too, and it follows a changed IP')]
+    public function testAnyCreatedDeviceGetsInventory(): void
+    {
+        LibrenmsConfig::set('default_snmp.ssh_user', 'default-user');
+        LibrenmsConfig::set('default_snmp.ssh_pass', 'default-pass');
+
+        $device = Device::factory()->create(['hostname' => 'switch.example.test', 'ip' => '198.51.100.24', 'ssh_user' => null, 'ssh_pass' => null]);
+        $this->assertSame('198.51.100.24', $this->inventory('switch.example.test')['ansible_host']);
+
+        $device->update(['ip' => '198.51.100.25']);
+        $this->assertSame('198.51.100.25', $this->inventory('switch.example.test')['ansible_host']);
+    }
+
+    #[TestDox('Without its own or a default SSH login a device gets no inventory file')]
+    public function testNoLoginAtAllNoInventory(): void
+    {
+        LibrenmsConfig::set('default_snmp.ssh_user', '');
+        LibrenmsConfig::set('default_snmp.ssh_pass', '');
+
+        $this->store('198.51.100.26')->assertOk();
+
+        $this->assertFileDoesNotExist($this->ansibleDir . '/hosts/198.51.100.26.yml');
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function inventory(string $hostname): array
+    {
+        return Yaml::parseFile($this->ansibleDir . "/hosts/$hostname.yml")['all']['children']['alphabridge_devices']['hosts']['bridge1'];
     }
 
     private function admin(): User

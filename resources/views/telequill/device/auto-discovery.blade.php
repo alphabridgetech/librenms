@@ -224,7 +224,7 @@
                                 {{-- SSH login for the Configuration tab, given to every device added --}}
                                 <div class="tw:mt-3">
                                     <div class="tw:font-semibold">{{ __('SSH Login') }} <span class="tw:font-normal">({{ __('optional') }})</span></div>
-                                    <div class="tw:text-sm">{{ __('Used by the Configuration tab to log in to the switches. Without it they can be monitored but not configured; you can also add it later in the device settings.') }}</div>
+                                    <div class="tw:text-sm">{{ __('Used by the Configuration tab to log in to the switches. Leave it empty to use the default SSH login (Settings > Default SNMP); you can change it later in the device settings.') }}</div>
                                     <div class="tw:grid tw:grid-cols-1 tw:sm:grid-cols-2 tw:gap-2 tw:mt-2 tw:max-w-lg">
                                         <input type="text" class="form-control input-sm" x-model="ssh.user" autocomplete="off" placeholder="{{ __('SSH User') }}" aria-label="{{ __('SSH User') }}">
                                         <input type="password" class="form-control input-sm" x-model="ssh.pass" autocomplete="new-password" placeholder="{{ __('SSH Password') }}" aria-label="{{ __('SSH Password') }}">

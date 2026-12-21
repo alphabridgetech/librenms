@@ -9,7 +9,7 @@
             <i class="fa-solid fa-terminal tw:text-[#337ab7]"></i>
             {{ __('SSH Login') }} <span class="text-muted tw:text-sm tw:font-normal">({{ __('optional') }})</span>
         </div>
-        <p class="text-muted tw:mb-4">{{ __('Used by the Configuration tab to log in to the switch. Without it the switch can be monitored but not configured; you can also add it later in the device settings.') }}</p>
+        <p class="text-muted tw:mb-4">{{ __('Used by the Configuration tab to log in to the switch. Leave it empty to use the default SSH login (Settings > Default SNMP); you can change it later in the device settings.') }}</p>
         <div class="tw:border tw:border-gray-200 tw:dark:border-dark-gray-400 tw:p-5 tw:rounded-lg tw:bg-white tw:dark:bg-dark-gray-500">
             <div class="tw:grid tw:grid-cols-1 tw:md:grid-cols-2 tw:gap-4 tw:max-w-2xl">
                 <div class="form-group tw:mb-0" data-ssh-field="ssh_user">
