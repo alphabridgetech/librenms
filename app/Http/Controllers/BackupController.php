@@ -1023,7 +1023,7 @@ class BackupController extends Controller
                     return redirect()->route('backup.index')->with('error', $errMsg);
                 }
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error("Node backup error: " . $e->getMessage());
             return redirect()->route('backup.index')->with('error', __('An error occurred while running node backup: ') . $e->getMessage());
         }

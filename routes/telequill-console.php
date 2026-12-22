@@ -15,6 +15,7 @@
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Symfony\Component\Process\Process;
 
 Artisan::command('backup:startup-configs {--force : Skip the interval throttle and run immediately, for manually-triggered runs}', function () {
     /** @var Illuminate\Console\Command $this */
