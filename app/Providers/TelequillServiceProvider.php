@@ -141,9 +141,8 @@ class TelequillServiceProvider extends ServiceProvider
                 + array_slice(PageTabs::$tabsClasses, $position, null, true);
         }
 
-        if ($this->app->runningInConsole()) {
-            $this->app->make(ConsoleKernel::class)->addCommandRoutePaths([base_path('routes/telequill-console.php')]);
-        }
+        // also outside the console: web pages run these commands with Artisan::call (Backup page: backup:startup-configs)
+        $this->app->make(ConsoleKernel::class)->addCommandRoutePaths([base_path('routes/telequill-console.php')]);
     }
 
     /**
