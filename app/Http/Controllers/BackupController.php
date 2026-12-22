@@ -991,8 +991,8 @@ class BackupController extends Controller
 
                     return redirect()->route('backup.index')->with('success', __("SUCCESS: Startup-config for {$ipOrHost} saved as {$destination_file}."));
                 } else {
-                    $rawError = $process->getErrorOutput() ?: $process->getOutput();
-                    $parsedError = trim($rawError);
+                    // stdout too: stderr only holds Python warnings, the playbook's reason is in the failed task's stdout
+                    $parsedError = \App\Services\TelequillAnsibleOutput::errorText($process->getOutput(), $process->getErrorOutput());
                     if (str_contains($parsedError, 'No route to host')) {
                         $errMsg = "FAILURE: Network route unreachable for {$ipOrHost}.";
                     } elseif (str_contains($parsedError, 'Unable to connect to port') || str_contains($parsedError, 'Connection refused')) {
@@ -1002,11 +1002,7 @@ class BackupController extends Controller
                     } elseif (str_contains($parsedError, 'timed out') || str_contains($parsedError, 'Timeout')) {
                         $errMsg = "FAILURE: TFTP transfer timed out for {$ipOrHost}.";
                     } else {
-                        if (preg_match('/"stdout":\s*"([^"]+)"/', $parsedError, $matches)) {
-                            $errMsg = "FAILURE: " . stripcslashes($matches[1]);
-                        } else {
-                            $errMsg = "FAILURE: Manual startup-config export failed: " . substr(strip_tags($parsedError), 0, 200);
-                        }
+                        $errMsg = "FAILURE: Manual startup-config export failed: " . \App\Services\TelequillAnsibleOutput::reason($parsedError);
                     }
 
                     try {

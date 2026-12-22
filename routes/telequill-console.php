@@ -184,8 +184,8 @@ Artisan::command('backup:startup-configs {--force : Skip the interval throttle a
                     $this->warn("Could not log automated backup to DB: " . $e->getMessage());
                 }
             } else {
-                $rawError = $process->getErrorOutput() ?: $process->getOutput();
-                $parsedError = trim($rawError);
+                // stdout too: stderr only holds Python warnings, the playbook's reason is in the failed task's stdout
+                $parsedError = \App\Services\TelequillAnsibleOutput::errorText($process->getOutput(), $process->getErrorOutput());
                 if (str_contains($parsedError, 'No route to host')) {
                     $errMsg = "FAILURE: Network route unreachable for {$ipOrHost}.";
                 } elseif (str_contains($parsedError, 'Unable to connect to port') || str_contains($parsedError, 'Connection refused')) {
@@ -195,11 +195,7 @@ Artisan::command('backup:startup-configs {--force : Skip the interval throttle a
                 } elseif (str_contains($parsedError, 'timed out') || str_contains($parsedError, 'Timeout')) {
                     $errMsg = "FAILURE: TFTP transfer timed out for {$ipOrHost}.";
                 } else {
-                    if (preg_match('/"stdout":\s*"([^"]+)"/', $parsedError, $matches)) {
-                        $errMsg = "FAILURE: " . stripcslashes($matches[1]);
-                    } else {
-                        $errMsg = "FAILURE: Daily automated backup failed: " . substr(strip_tags($parsedError), 0, 200);
-                    }
+                    $errMsg = "FAILURE: Daily automated backup failed: " . \App\Services\TelequillAnsibleOutput::reason($parsedError);
                 }
 
                 $this->error("Failed to back up {$ipOrHost}: {$errMsg}");
