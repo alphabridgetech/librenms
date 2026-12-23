@@ -116,6 +116,13 @@ class TelequillServiceProvider extends ServiceProvider
 
     public function boot(Router $router): void
     {
+        // inherited by every ansible-playbook / python3 process PHP starts: exec and shell_exec take putenv,
+        // Symfony Process only passes variables that are in $_SERVER or $_ENV too
+        if (($pythonWarnings = (string) config('telequill.python_warnings')) !== '' && getenv('PYTHONWARNINGS') === false) {
+            putenv('PYTHONWARNINGS=' . $pythonWarnings);
+            $_SERVER['PYTHONWARNINGS'] = $_ENV['PYTHONWARNINGS'] = $pythonWarnings;
+        }
+
         $router->aliasMiddleware('license', CheckLicense::class);
         $router->aliasMiddleware('ajax.redirect', AjaxRedirectToJson::class);
         $router->pushMiddlewareToGroup('web', TelequillLicenseGate::class);

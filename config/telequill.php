@@ -38,6 +38,13 @@ return [
     'ansible_dir' => env('TELEQUILL_ANSIBLE_DIR', base_path('librenms-ansible-inventory-plugin')),
 
     /*
+     * Python warning filters (PYTHONWARNINGS) for the ansible-playbook and python3 runs Telequill starts.
+     * paramiko and Ansible print cryptography deprecation warnings on every run with this Python; pages and backup
+     * logs showed them as if they were the error. Empty: Python's default.
+     */
+    'python_warnings' => env('TELEQUILL_PYTHON_WARNINGS', 'ignore:TripleDES has been moved,ignore:Blowfish has been moved,ignore:DSA is deprecated'),
+
+    /*
      * Gemini fallback for the chatbot when no key is saved in Settings > AI Chatbot.
      */
     'chatbot' => [
