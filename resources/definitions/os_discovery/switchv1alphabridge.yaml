@@ -377,3 +377,8 @@ modules:
                     oid: NMS-FAN-TRAP::FanSpeed
                     num_oid: '.1.3.6.1.4.1.58158.9.187.4.1.3.{{ $index }}'
                     descr: 'Fan {{ $index }} speed'
+                    skip_values:
+                        - # no fans when fanTrap.5.1 (the fans 'show fan-status' lists) is empty: FanTable reports 9 fans on fanless switches too
+                            oid: TELEQUILL-NMS-FAN-STATUS-MIB::tqFanRunStatus.1.1.1
+                            op: exists
+                            value: false
