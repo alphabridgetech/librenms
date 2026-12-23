@@ -1,5 +1,5 @@
 # Transceiver thresholds and vendorPN have been added in firmware version 2.2.0F Build 127804.
-mib: NMS-CHASSIS:NMS-FAN-TRAP:NMS-POWER-MIB:NMS-GPON-MIB:NMS-EPON-OLT-PON:NMS-IF-MIB:IF-MIB
+mib: NMS-CHASSIS:NMS-FAN-TRAP:TELEQUILL-NMS-FAN-STATUS-MIB:NMS-POWER-MIB:NMS-GPON-MIB:NMS-EPON-OLT-PON:NMS-IF-MIB:IF-MIB
 modules:
     mempools:
         data:
@@ -307,15 +307,24 @@ modules:
                             oid: NMS-IF-MIB::sfpPresentStatus 
                             op: '='
                             value: 2
+                # Fan status comes from fanTrap.5.1 (TELEQUILL-NMS-FAN-STATUS-MIB), the table that lists the fans
+                # 'show fan-status' lists. The FanTable at fanTrap.4.1 reports 9 fans on every model, fanless ones
+                # included, so its FanStatus is no longer used for fan status:
+                #   oid: NMS-FAN-TRAP::FanStatus
+                #   num_oid: '.1.3.6.1.4.1.58158.9.187.4.1.2.{{ $index }}'
+                #   descr: 'Fan {{ $index }} status'
+                #   state_name: FanStatus
+                #   states: Normal 1 (ok), Stop 2 (critical), Unused 3 (warning)
                 -
-                    oid: NMS-FAN-TRAP::FanStatus
-                    num_oid: '.1.3.6.1.4.1.58158.9.187.4.1.2.{{ $index }}'
-                    descr: 'Fan {{ $index }} status'
-                    state_name: FanStatus
+                    oid: TELEQUILL-NMS-FAN-STATUS-MIB::tqFanStatusTable
+                    value: TELEQUILL-NMS-FAN-STATUS-MIB::tqFanRunStatus
+                    num_oid: '.1.3.6.1.4.1.58158.9.187.5.1.1.4.{{ $index }}'
+                    index: 'tqFanRunStatus.{{ $index }}'
+                    descr: 'Fan {{ $TELEQUILL-NMS-FAN-STATUS-MIB::tqFanNumber }} status'
+                    state_name: tqFanRunStatus
                     states:
-                        - { descr: Normal, graph: 1, value: 1, generic: 0 }
-                        - { descr: Stop, graph: 1, value: 2, generic: 2 }
-                        - { descr: Unused, graph: 1, value: 3, generic: 1 }
+                        - { descr: 'On', graph: 1, value: 1, generic: 0 }
+                        - { descr: 'Off', graph: 1, value: 2, generic: 2 }
                 -
                     oid: NMS-POWER-MIB::powerStatus
                     num_oid: '.1.3.6.1.4.1.58158.9.189.1.{{ $index }}'
