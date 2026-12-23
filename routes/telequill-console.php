@@ -197,6 +197,12 @@ Artisan::command('backup:startup-configs {--force : Skip the interval throttle a
                 } else {
                     $errMsg = "FAILURE: Daily automated backup failed: " . \App\Services\TelequillAnsibleOutput::reason($parsedError);
                 }
+                // the short messages above hide what the switch said (a 'timeout' in its output is not always a TFTP timeout)
+                $details = \App\Services\TelequillAnsibleOutput::reason($parsedError, 500);
+                if ($details !== '' && ! str_contains($errMsg, $details)) {
+                    $errMsg .= ' Details: ' . $details;
+                }
+                \Illuminate\Support\Facades\Log::warning('Telequill startup-config export failed for ' . $ipOrHost, ['output' => $parsedError]);
 
                 $this->error("Failed to back up {$ipOrHost}: {$errMsg}");
                 try {
