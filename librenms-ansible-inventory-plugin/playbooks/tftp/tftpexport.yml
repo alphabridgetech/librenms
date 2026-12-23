@@ -62,25 +62,39 @@
                   sys.exit(1)
 
               # COPY COMMAND
+              # AS200 and similar: copy flash:<file> tftp: <server>, then "Destination file name" is asked,
+              # and "successfully send" ends the transfer.
+              # AS300 (AS356XC) refuses that ("Bad parameter") and wants copy flash:/<file> tftp:/<destination> <server>;
+              # it prints a curl progress table instead, whose last row is 100% sent.
+              import re
+              def transfer(wait_for_name):
+                  out = ""
+                  end = time.time() + 120
+                  while time.time() < end:
+                      time.sleep(1)
+                      out += read(shell, 0)
+                      low = out.lower()
+                      if wait_for_name and "destination file name" in low:
+                          shell.send(DEST_FILE + "\n")
+                          wait_for_name = False
+                          continue
+                      if "successfully send" in low:
+                          return out, True
+                      if re.search(r"^\s*100\s+(\d+)\s+0\s+0\s+100\s+\1\b", out, re.M) and out.rstrip().endswith("#"):
+                          return out, True
+                      if "bad parameter" in low or "command incomplete" in low or "error" in low or "timeout" in low:
+                          return out, False
+                  return out, False
+
               shell.send(f"copy flash:{FILENAME} tftp: {TFTP_SERVER}\n")
               time.sleep(2)
-              output = read(shell)
+              output, tftp_success = transfer(True)
 
-              if "Destination file name" in output:
-                  shell.send(DEST_FILE + "\n")
-
-              # READ FULL TRANSFER
-              end = time.time() + 120
-              tftp_success = False
-              while time.time() < end:
-                  time.sleep(1)
-                  chunk = read(shell, 0)
-                  output += chunk
-                  if "successfully send" in output.lower():
-                      tftp_success = True
-                      break
-                  if "error" in output.lower() or "timeout" in output.lower():
-                      break
+              if not tftp_success and ("bad parameter" in output.lower() or "command incomplete" in output.lower()):
+                  shell.send(f"copy flash:/{FILENAME} tftp:/{DEST_FILE} {TFTP_SERVER}\n")
+                  time.sleep(2)
+                  retry, tftp_success = transfer(False)
+                  output += retry
 
               if not tftp_success:
                   print("FAILED: TFTP transfer failed or timed out")
