@@ -59,6 +59,20 @@ class TelequillViewServiceProvider extends ServiceProvider
             $factory->startPush('scripts', view('telequill.partials.alert-sound')->render());
         });
 
+        // Device Overview, System panel: the switch's own MAC address, after Serial (or at the end)
+        View::composer('components.device.overview.system', function (\Illuminate\View\View $view): void {
+            $device = $view->getData()['device'] ?? null;
+            $rows = $view->getData()['rows'] ?? null;
+            if (! $device instanceof \App\Models\Device || ! is_array($rows) || ! ($mac = \App\Services\TelequillDeviceMac::forDevice($device))) {
+                return;
+            }
+
+            $serial = array_search(__('Serial'), array_column($rows, 'label'), true);
+            $at = $serial === false ? count($rows) : $serial + 1;
+            array_splice($rows, $at, 0, [['label' => __('MAC Address'), 'value' => $mac]]);
+            $view->with('rows', $rows);
+        });
+
         // Event Log page: Syslog Forwarding and SNMP Trap Forwarding buttons, for admins
         View::composer('logs.eventlog', function (\Illuminate\View\View $view): void {
             if (! request()->user()?->can('admin')) {
