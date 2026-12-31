@@ -40,50 +40,11 @@
 
 <div class="container-fluid" style="margin-top:30px; padding-left:0; padding-right:0;">
 
-    <div class="panel panel-info">
-        <div class="panel-heading" data-toggle="collapse" data-target="#addBackuplinkCollapse" style="cursor:pointer;">
-            <strong>Add / Configure BackupLink Group</strong>
-            <i class="fa fa-chevron-down pull-right"></i>
-        </div>
-        <div id="addBackuplinkCollapse" class="collapse">
-            <div class="panel-body">
-                <form class="form-horizontal" id="backuplinkAddForm">
-                    <div class="form-group">
-                        <label class="col-sm-2 control-label">Group ID*</label>
-                        <div class="col-sm-6">
-                            <input type="number" id="backuplink_add_group_id" class="form-control" min="1" max="8" placeholder="1">
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-sm-2 control-label">Preemption Mode*</label>
-                        <div class="col-sm-6">
-                            <select id="backuplink_add_mode" class="form-control">
-                                <option value="none">No Preemption</option>
-                                <option value="forced">Active Port Preempt First (forced)</option>
-                                <option value="bandwidth">High Bandwidth Port Preempt First</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-group" id="backuplink_add_delay_group">
-                        <label class="col-sm-2 control-label">Preemption Delay*</label>
-                        <div class="col-sm-6">
-                            <input type="number" id="backuplink_add_delay" class="form-control" min="0" placeholder="0">
-                        </div>
-                    </div>
-                    <div id="backuplink_add_error" class="text-danger" style="display:none; margin-left:15px;"></div>
-                    <div class="form-group">
-                        <div class="col-sm-offset-2 col-sm-6">
-                            <button type="button" id="backuplinkAddBtn" class="btn btn-primary" onclick="addBackuplink()">
-                                Save
-                            </button>
-                        </div>
-                    </div>
-                </form>
-            </div>
-            <div class="panel-footer">
-                CLI: <code>backup-link-group &lt;group-id&gt; preemption-mode &lt;mode&gt; delay &lt;delay&gt;</code>
-            </div>
-        </div>
+    {{-- Telequill: an Add button opens the form in a dialog (was a collapsible panel) --}}
+    <div style="margin-bottom:15px;">
+        <button type="button" class="btn btn-primary" id="btnAddBackuplink">
+            <i class="glyphicon glyphicon-plus"></i> Add / Configure BackupLink Group
+        </button>
     </div>
 
     <div class="panel panel-default">
@@ -112,6 +73,50 @@
         </div>
     </div>
 
+</div>
+
+<!-- Add dialog (Telequill) -->
+<div id="addBackuplinkModal" class="modal fade" tabindex="-1" role="dialog">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">Add / Configure BackupLink Group</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" id="backuplinkAddForm">
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">Group ID*</label>
+                        <div class="col-sm-9">
+                            <input type="number" id="backuplink_add_group_id" class="form-control" min="1" max="8" placeholder="1">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">Preemption Mode*</label>
+                        <div class="col-sm-9">
+                            <select id="backuplink_add_mode" class="form-control">
+                                <option value="none">No Preemption</option>
+                                <option value="forced">Active Port Preempt First (forced)</option>
+                                <option value="bandwidth">High Bandwidth Port Preempt First</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group" id="backuplink_add_delay_group">
+                        <label class="col-sm-3 control-label">Preemption Delay*</label>
+                        <div class="col-sm-9">
+                            <input type="number" id="backuplink_add_delay" class="form-control" min="0" placeholder="0">
+                        </div>
+                    </div>
+                    <div id="backuplink_add_error" class="text-danger" style="display:none;"></div>
+                </form>
+                <p class="text-muted" style="margin:10px 0 0;">CLI: <code>backup-link-group &lt;group-id&gt; preemption-mode &lt;mode&gt; delay &lt;delay&gt;</code></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                <button type="button" id="backuplinkAddBtn" class="btn btn-primary" onclick="addBackuplink()"> Save </button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- Edit BackupLink Modal -->
@@ -184,10 +189,9 @@
     document.getElementById('backuplinkAddBtn').dataset.label = 'Save';
     document.getElementById('backuplinkEditBtn').dataset.label = 'Update';
 
-    $('#addBackuplinkCollapse').on('show.bs.collapse', function () {
-        $(this).prev('.panel-heading').find('.fa-chevron-down').removeClass('fa-chevron-down').addClass('fa-chevron-up');
-    }).on('hide.bs.collapse', function () {
-        $(this).prev('.panel-heading').find('.fa-chevron-up').removeClass('fa-chevron-up').addClass('fa-chevron-down');
+    $('#btnAddBackuplink').on('click', function () {
+        document.getElementById('backuplink_add_error').style.display = 'none';
+        $('#addBackuplinkModal').modal('show');
     });
 
     function toggleDelayField(modeSelectId, delayGroupId) {
@@ -320,6 +324,7 @@
             { operation: 'add', group_id: groupId, preemption_mode: mode, preemption_delay: delay },
             'backuplink_add_error', 'backuplinkAddBtn', 'Saving...',
             function () {
+                $('#addBackuplinkModal').modal('hide');
                 document.getElementById('backuplinkAddForm').reset();
                 toggleDelayField('backuplink_add_mode', 'backuplink_add_delay_group');
                 loadBackuplinkTable();

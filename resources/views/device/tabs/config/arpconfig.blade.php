@@ -36,46 +36,11 @@
 
 <div class="container-fluid" style="margin-top:30px; padding-left:0; padding-right:0;">
 
-    <div class="panel panel-info">
-        <div class="panel-heading" data-toggle="collapse" data-target="#addArpCollapse" style="cursor:pointer;">
-            <strong>Add Static ARP Entry</strong>
-            <i class="fa fa-chevron-down pull-right"></i>
-        </div>
-        <div id="addArpCollapse" class="collapse">
-            <div class="panel-body">
-                <form class="form-horizontal" id="arpAddForm">
-                    <div class="form-group">
-                        <label class="col-sm-2 control-label">IP Address*</label>
-                        <div class="col-sm-6">
-                            <input type="text" id="arp_add_ip" class="form-control" placeholder="192.168.2.100">
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-sm-2 control-label">MAC Address*</label>
-                        <div class="col-sm-6">
-                            <input type="text" id="arp_add_mac" class="form-control" placeholder="78:18:00:00:00:89">
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="col-sm-2 control-label">Interface VLAN*</label>
-                        <div class="col-sm-6">
-                            <input type="number" id="arp_add_vlan" class="form-control" min="1" max="4094" placeholder="200">
-                        </div>
-                    </div>
-                    <div id="arp_add_error" class="text-danger" style="display:none; margin-left:15px;"></div>
-                    <div class="form-group">
-                        <div class="col-sm-offset-2 col-sm-6">
-                            <button type="button" id="arpAddBtn" class="btn btn-primary" onclick="addArp()">
-                                Add
-                            </button>
-                        </div>
-                    </div>
-                </form>
-            </div>
-            <div class="panel-footer">
-                CLI: <code>arp &lt;ip-address&gt; &lt;mac-address&gt; vlan &lt;vlan-id&gt;</code>
-            </div>
-        </div>
+    {{-- Telequill: an Add button opens the form in a dialog (was a collapsible panel) --}}
+    <div style="margin-bottom:15px;">
+        <button type="button" class="btn btn-primary" id="btnAddArp">
+            <i class="glyphicon glyphicon-plus"></i> Add Static ARP Entry
+        </button>
     </div>
 
     <div class="panel panel-default">
@@ -104,6 +69,46 @@
         </div>
     </div>
 
+</div>
+
+<!-- Add dialog (Telequill) -->
+<div id="addArpModal" class="modal fade" tabindex="-1" role="dialog">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">Add Static ARP Entry</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" id="arpAddForm">
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">IP Address*</label>
+                        <div class="col-sm-9">
+                            <input type="text" id="arp_add_ip" class="form-control" placeholder="192.168.2.100">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">MAC Address*</label>
+                        <div class="col-sm-9">
+                            <input type="text" id="arp_add_mac" class="form-control" placeholder="78:18:00:00:00:89">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">Interface VLAN*</label>
+                        <div class="col-sm-9">
+                            <input type="number" id="arp_add_vlan" class="form-control" min="1" max="4094" placeholder="200">
+                        </div>
+                    </div>
+                    <div id="arp_add_error" class="text-danger" style="display:none;"></div>
+                </form>
+                <p class="text-muted" style="margin:10px 0 0;">CLI: <code>arp &lt;ip-address&gt; &lt;mac-address&gt; vlan &lt;vlan-id&gt;</code></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                <button type="button" id="arpAddBtn" class="btn btn-primary" onclick="addArp()"> Add </button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- Edit ARP Modal -->
@@ -148,10 +153,9 @@
 </div>
 
 <script>
-    $('#addArpCollapse').on('show.bs.collapse', function () {
-        $(this).prev('.panel-heading').find('.fa-chevron-down').removeClass('fa-chevron-down').addClass('fa-chevron-up');
-    }).on('hide.bs.collapse', function () {
-        $(this).prev('.panel-heading').find('.fa-chevron-up').removeClass('fa-chevron-up').addClass('fa-chevron-down');
+    $('#btnAddArp').on('click', function () {
+        document.getElementById('arp_add_error').style.display = 'none';
+        $('#addArpModal').modal('show');
     });
 
     const arpIp = "{{ $device->hostname }}";
@@ -289,6 +293,7 @@
         }
 
         callArpApi(`/api/v0/arp/add/${arpIp}`, { ip_address: ip, mac_address: mac, interface_vlan: vlan }, 'arp_add_error', 'arpAddBtn', 'Adding...', function () {
+            $('#addArpModal').modal('hide');
             document.getElementById('arpAddForm').reset();
             loadArpTable();
         });

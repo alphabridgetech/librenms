@@ -47,6 +47,9 @@ Route::get('/tftp/download/{file}', [TftpDownloadController::class, 'download'])
 
 // Licence uploads: logged-in admins only, and not licence-checked, so an
 // expired/invalid licence can still be replaced from the licence error page.
+// Gluster Dashboard (Settings menu), when Settings > Gluster > Enable is on
+Route::middleware(['auth', 'can:admin'])->get('/gluster', [\App\Http\Controllers\Telequill\GlusterController::class, 'index'])->name('telequill.gluster');
+
 Route::middleware(['auth', 'can:admin'])->group(function (): void {
     Route::post('/license/upload', [LicenceController::class, 'licenceUpload'])->name('license.upload');
     Route::post('/license/upload-key', [LicenceController::class, 'uploadPublicKey'])->name('license.upload-key');
@@ -236,6 +239,7 @@ Route::middleware(['auth'])->group(function (): void {
         Route::get('/port-status-alerts-api', [PortStatusAlertController::class, 'apiOpen']);
 
         Route::prefix('table')->group(function (): void {
+            Route::post('devices/poll-all', \App\Http\Controllers\Telequill\PollAllDevicesController::class)->middleware('can:admin')->name('ajax.devices.poll-all');
             Route::post('eventlog/forward', [TelequillEventlogController::class, 'forward'])->middleware('can:admin')->name('ajax.eventlog.forward');
             Route::post('eventlog/forward/test', [TelequillEventlogController::class, 'testForward'])->middleware('can:admin')->name('ajax.eventlog.forward.test');
             Route::post('eventlog/forward-snmptrap', [TelequillEventlogController::class, 'forwardSnmpTrap'])->middleware('can:admin')->name('ajax.eventlog.forward-snmptrap');

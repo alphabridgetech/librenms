@@ -354,16 +354,46 @@ public function getmtu($hostname)
             'hostname' => 'required|string'
         ])['hostname'];
 
-        $playbook = "{$this->pluginPath}/playbooks/hostname/changehostname.yml";
-        $hosts = "{$this->pluginPath}/hosts/{$hostname}.yml";
+        // the switch's own rule: one word (it ends its prompt), printable, no '#' or '>'
+        if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9_.\-]{0,62}$/', $new)) {
+            return $this->error("Hostname must be 1-63 letters, digits, '-', '_' or '.', starting with a letter or digit.");
+        }
 
-        $output = $this->runAnsible($playbook, $hosts, [
-            "new_hostname" => $new
-        ]);
+        $device = \App\Models\Device::where('hostname', $hostname)->first();
+        if (! $device) {
+            return $this->error("Device {$hostname} not found");
+        }
+
+        // Telequill change guard: snapshot, change, check the prompt shows the new name, then save; else undo
+        $oldName = null;
+        $result = \App\Services\TelequillChangeGuard::apply(
+            $device,
+            "the hostname to {$new}",
+            function (string $before, \App\Services\TelequillSwitchCli $cli) use ($new, &$oldName): array {
+                $oldName = $cli->name();
+
+                return ["hostname {$new}"];
+            },
+            fn (\App\Services\TelequillSwitchCli $cli): ?string => $cli->name() === $new ? null : "the switch still calls itself '{$cli->name()}'",
+            function (string $before) use (&$oldName): array {
+                // a switch on its default name has no hostname line: "no hostname" brings the default back
+                return preg_match('/^hostname (\S+)/m', $before, $m) ? ["hostname {$m[1]}"] : ['no hostname'];
+            },
+        );
+
+        if (! $result['ok']) {
+            return response()->json([
+                'status'  => 'error',
+                'outcome' => $result['outcome'],
+                'message' => $result['message'],
+                'raw'     => $result['details'],
+            ]);
+        }
 
         return $this->success([
-            "message" => "Hostname changed successfully",
-            "raw"     => $output
+            "outcome" => $result['outcome'],
+            "message" => $result['message'],
+            "raw"     => $result['details'],
         ]);
     }
 
@@ -384,6 +414,11 @@ public function getmtu($hostname)
             "vlan_id"   => $data['vlan_id'],
             "interface" => $data['interface'],
         ]);
+
+        // Telequill: the playbook exits non-zero when the switch refuses a command or the save fails
+        if ($this->ansiblePlaybookFailed((string) $output)) {
+            return $this->error(\App\Services\TelequillAnsibleOutput::reason((string) $output) ?: "The switch did not accept the change", $output);
+        }
 
         return $this->success([
             "message" => "VLAN configured successfully",
@@ -409,6 +444,11 @@ public function getmtu($hostname)
             "vlan_ids"  => $data['vlan_ids'],
             "interface" => $data['interface'],
         ]);
+
+        // Telequill: the playbook exits non-zero when the switch refuses a command or the save fails
+        if ($this->ansiblePlaybookFailed((string) $output)) {
+            return $this->error(\App\Services\TelequillAnsibleOutput::reason((string) $output) ?: "The switch did not accept the change", $output);
+        }
 
         return $this->success([
             "message" => "Trunk VLANs configured successfully",
@@ -464,8 +504,13 @@ public function getmtu($hostname)
         $playbook = "{$this->pluginPath}/playbooks/interface/network_interface_config.yml";
         $hosts = "{$this->pluginPath}/hosts/{$hostname}.yml";
 
-        $cmd = "source {$this->venv} && ansible-playbook -i {$hosts} {$playbook} --extra-vars 'config_json={$configJson}' 2>&1";
+        // Telequill: quote the JSON for the shell (a description with ' broke the command)
+        $cmd = "source {$this->venv} && ansible-playbook -i {$hosts} {$playbook} --extra-vars " . escapeshellarg("config_json={$configJson}") . " 2>&1";
         $output = shell_exec($cmd);
+
+        if ($this->ansiblePlaybookFailed((string) $output)) {
+            return $this->error(\App\Services\TelequillAnsibleOutput::reason((string) $output) ?: "The switch did not accept the interface configuration", $output);
+        }
 
         return $this->success([
             "message" => "Network interface(s) configured successfully",
@@ -566,6 +611,11 @@ public function getmtu($hostname)
         $output = $this->runAnsible($playbook, $hosts, [
             "new_mtu" => $new
         ]);
+        // Telequill: the playbook exits non-zero when the switch refuses a command or the save fails
+        if ($this->ansiblePlaybookFailed((string) $output)) {
+            return $this->error(\App\Services\TelequillAnsibleOutput::reason((string) $output) ?: "The switch did not accept the change", $output);
+        }
+
         return $this->success([
             "message" => "MTU changed successfully",
             "raw"     => $output
@@ -4442,17 +4492,55 @@ public function getvlan($hostname)
             'vlan_id' => 'required|integer',
             'vlan_name' => 'required|string',
         ]);
+        $id = (int) $data['vlan_id'];
+        $name = trim($data['vlan_name']);
+        if ($id < 2 || $id > 4094) {
+            return $this->error('VLAN ID must be between 2 and 4094.');
+        }
+        if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9_.\-]{0,31}$/', $name)) {
+            return $this->error("VLAN name must be 1-32 letters, digits, '-', '_' or '.' (no spaces).");
+        }
 
-        $playbook = "{$this->pluginPath}/playbooks/vlan/addvlan.yml";
+        $device = \App\Models\Device::where('hostname', $hostname)->first();
+        if (! $device) {
+            return $this->error("Device {$hostname} not found");
+        }
         $hosts = "{$this->pluginPath}/hosts/{$hostname}.yml";
 
-        $output = $this->runAnsible($playbook, $hosts, [
-            "vlan_id"   => $data['vlan_id'],
-            "vlan_name" => $data['vlan_name'],
-        ]);
+        // Telequill change guard (playbooks/vlan/addvlan.yml needs telnetlib, which Python 3.13+ no longer has):
+        // snapshot, create the VLAN, check "show vlan" lists it with the name, save; else undo
+        $vlanLine = fn (string $show): ?string => preg_match('/^\s*' . $id . '\s+\S+\s+(\S+)/m', $show, $m) ? $m[1] : null;
+        $oldName = null;
+        $result = \App\Services\TelequillChangeGuard::apply(
+            $device,
+            "VLAN {$id} ({$name})",
+            function (string $before, \App\Services\TelequillSwitchCli $cli) use ($id, $name, $vlanLine, &$oldName): array {
+                $oldName = $vlanLine($cli->send('show vlan'));
 
-        if ($this->ansiblePlaybookFailed($output)) {
-            return $this->error("Failed to add VLAN", $output);
+                return ["vlan {$id}", "name {$name}", 'exit'];
+            },
+            function (\App\Services\TelequillSwitchCli $cli) use ($id, $name, $vlanLine): ?string {
+                $got = $vlanLine($cli->send('show vlan'));
+
+                return $got === $name ? null : ($got === null ? "the switch does not list VLAN {$id}" : "VLAN {$id} is named '{$got}'");
+            },
+            function () use ($id, &$oldName): array {
+                // a VLAN that already existed gets its old name back; a new one is removed
+                return $oldName === null ? ["no vlan {$id}"] : ["vlan {$id}", "name {$oldName}", 'exit'];
+            },
+        );
+
+        if (! $result['ok']) {
+            return response()->json([
+                'status'  => 'error',
+                'outcome' => $result['outcome'],
+                'message' => $result['message'],
+                'raw'     => $result['details'],
+            ]);
+        }
+        $output = $result['details'];
+        if ($oldName !== null) {
+            $result['message'] = "VLAN {$id} already existed (named {$oldName}); it is now named {$name} and saved.";
         }
 
         // Refresh the getvlan cache synchronously so the table the frontend
@@ -4462,7 +4550,8 @@ public function getvlan($hostname)
         $this->runAnsible("{$this->pluginPath}/playbooks/vlan/getvlan.yml", $hosts);
 
         return $this->success([
-            "message" => "VLAN added successfully",
+            "outcome" => $result['outcome'],
+            "message" => $result['message'],
             "raw"     => $output
         ]);
     }
@@ -4621,6 +4710,11 @@ public function getvlan($hostname)
 
         $output = $this->runAnsible($playbook, $hosts, $extraVars);
 
+        // Telequill: the playbook exits non-zero when the switch refuses a command or the save fails
+        if ($this->ansiblePlaybookFailed((string) $output)) {
+            return $this->error(\App\Services\TelequillAnsibleOutput::reason((string) $output) ?: "The switch did not accept the VLAN change", $output);
+        }
+
         // See addvlan() - refresh the getvlan cache synchronously so the
         // table reflects add/delete results as soon as the frontend reloads.
         $this->runAnsible("{$this->pluginPath}/playbooks/vlan/getvlan.yml", $hosts);
@@ -4645,6 +4739,11 @@ public function getvlan($hostname)
     ];
 
     $output = $this->runAnsible($playbook, $hosts, $extraVars);
+
+    // Telequill: the playbook exits non-zero when the switch refuses a command or the save fails
+    if ($this->ansiblePlaybookFailed((string) $output)) {
+        return $this->error(\App\Services\TelequillAnsibleOutput::reason((string) $output) ?: "The switch did not accept the VLAN change", $output);
+    }
 
     // See addvlan() - refresh the getvlan cache synchronously so a following
     // table reload reflects the deletion immediately.

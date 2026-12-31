@@ -28,7 +28,9 @@
                 <div class="form-group">
                     <label class="col-sm-2 control-label">Hostname*</label>
                     <div class="col-sm-6">
-                        <input type="text" id="hostname_input" class="form-control" value="Loading...">
+                        <input type="text" id="hostname_input" class="form-control" value="" placeholder="Loading..." disabled>
+                        {{-- errors go here, never into the box: what is in the box is what Apply sends --}}
+                        <span id="hostname_error" class="help-block text-danger" style="display:none;"></span>
                     </div>
                 </div>
 
@@ -69,11 +71,22 @@
         return null;
     }
 
+    function showHostnameError(message) {
+        const input = document.getElementById("hostname_input");
+        const error = document.getElementById("hostname_error");
+        input.disabled = false;
+        input.placeholder = "Enter hostname";
+        error.textContent = message;
+        error.style.display = message ? "block" : "none";
+        input.closest(".form-group").classList.toggle("has-error", !!message);
+    }
+
     function loadHostname() {
         // 1️⃣ Show from cookie immediately if available
         const saved = getCookie(hostnameKey);
         if (saved) {
             document.getElementById("hostname_input").value = saved;
+            document.getElementById("hostname_input").disabled = false;
         }
 
         // 2️⃣ Fetch latest from API
@@ -91,16 +104,17 @@
         .then(res => res.json())
         .then(res => {
             if (res.status !== "success") {
-                if (!saved) document.getElementById("hostname_input").value = "Error";
+                showHostnameError("Could not read the hostname from the switch" + (res.message ? ": " + res.message : ".") + (saved ? " Showing the last known hostname." : ""));
                 return;
             }
 
+            showHostnameError("");
             document.getElementById("hostname_input").value = res.hostname;
             setCookie(hostnameKey, res.hostname); // save to cookie
         })
         .catch(err => {
             console.error(err);
-            if (!saved) document.getElementById("hostname_input").value = "API Error";
+            showHostnameError("Could not reach Telequill's API to read the hostname." + (saved ? " Showing the last known hostname." : ""));
         });
     }
 
@@ -133,11 +147,15 @@
             btn.disabled = false;
             btn.innerHTML = 'Apply';
 
+            // Telequill change guard: applied (and saved), reverted, revert_failed or not_changed
             if (res.status === "success") {
-                alert("Hostname changed successfully!");
+                showHostnameError("");
                 setCookie(hostnameKey, newHostname); // save to cookie
+                alert(res.message || "Hostname changed.");
             } else {
-                alert("Failed to change hostname");
+                showHostnameError(res.message || "Failed to change hostname.");
+                alert((res.outcome === "reverted" ? "Undone: " : "") + (res.message || "Failed to change hostname."));
+                if (res.outcome === "reverted") loadHostname(); // the switch's real name again
             }
         })
         .catch(err => {

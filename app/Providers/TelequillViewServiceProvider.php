@@ -73,6 +73,16 @@ class TelequillViewServiceProvider extends ServiceProvider
             $view->with('rows', $rows);
         });
 
+        // Devices page: "Poll all now" button, for admins
+        View::composer('device.list', function (\Illuminate\View\View $view): void {
+            if (! auth()->user()?->can('admin')) {
+                return;
+            }
+            $view->getFactory()->startPush('scripts', view('telequill.partials.devices-poll-all', [
+                'url' => route('ajax.devices.poll-all'),
+            ])->render());
+        });
+
         // Event Log page: Syslog Forwarding and SNMP Trap Forwarding buttons, for admins
         View::composer('logs.eventlog', function (\Illuminate\View\View $view): void {
             if (! request()->user()?->can('admin')) {

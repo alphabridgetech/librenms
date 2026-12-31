@@ -110,70 +110,11 @@
     <div class="tab-content" style="margin-top:15px;">
         <div class="tab-pane active" id="port_channel_main">
 
-            <div class="panel panel-info">
-                <div class="panel-heading" data-toggle="collapse" data-target="#addPortChannelCollapse" style="cursor:pointer;">
-                    <strong>Add / Configure Aggregate Group</strong>
-                    <i class="fa fa-chevron-down pull-right"></i>
-                </div>
-                <div id="addPortChannelCollapse" class="collapse">
-                    <div class="panel-body">
-                        <form class="form-horizontal" id="portChannelAddForm">
-                            <div class="form-group">
-                                <label class="col-sm-2 control-label">Aggregate Group*</label>
-                                <div class="col-sm-6">
-                                    <input type="text" id="pc_add_group" class="form-control" placeholder="e.g. P1 (P1-P{{ $pcMaxGroup }})" maxlength="3" style="text-transform:uppercase;" oninput="this.value = this.value.toUpperCase();">
-                                </div>
-                            </div>
-                            <div class="form-group">
-                                <label class="col-sm-2 control-label">Mode*</label>
-                                <div class="col-sm-6">
-                                    <select id="pc_add_mode" class="form-control">
-                                        <option value="static">Static</option>
-                                        <option value="lacp active">LACP Active</option>
-                                        <option value="lacp passive">LACP Passive</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="form-group">
-                                <label class="col-sm-2 control-label">Member Ports*</label>
-                                <div class="col-sm-10">
-                                    <div class="pc-transfer-wrap">
-                                        <div class="pc-transfer-box">
-                                            <div class="pc-transfer-box-header">Configured Port List</div>
-                                            <select id="pc_add_configured_ports" multiple size="8"></select>
-                                        </div>
-                                        <div class="pc-transfer-btns">
-                                            <button type="button" id="pc_add_move_right" class="btn btn-default btn-sm">&gt;&gt;</button>
-                                            <button type="button" id="pc_add_move_left" class="btn btn-default btn-sm">&lt;&lt;</button>
-                                        </div>
-                                        <div class="pc-transfer-box">
-                                            <div class="pc-transfer-box-header">Available Port List</div>
-                                            <select id="pc_add_available_ports" multiple size="8">
-                                                @forelse($allPorts as $port)
-                                                    <option value="{{ $port['value'] }}">{{ $port['label'] }}</option>
-                                                @empty
-                                                    <option value="" disabled>No ports found on this device</option>
-                                                @endforelse
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <span class="help-block">Select port(s) then click &gt;&gt; to add to the group, or &lt;&lt; to remove. @if ($pcIs100g)Any port on this switch can be added.@else Only GigaEthernet ports (g0/1-g0/10) are currently supported for aggregation.@endif</span>
-                                </div>
-                            </div>
-                            <div id="pc_add_error" class="text-danger" style="display:none; margin-left:15px;"></div>
-                            <div class="form-group">
-                                <div class="col-sm-offset-2 col-sm-6">
-                                    <button type="button" id="pcAddBtn" class="btn btn-primary" onclick="addPortChannel()">
-                                        Save
-                                    </button>
-                                </div>
-                            </div>
-                        </form>
-                    </div>
-                    <div class="panel-footer">
-                        CLI: <code>interface &lt;full-port&gt;</code> &rarr; <code>aggregator-group &lt;group-id&gt; mode &lt;mode&gt;</code> per port
-                    </div>
-                </div>
+            {{-- Telequill: an Add button opens the form in a dialog (was a collapsible panel) --}}
+            <div style="margin-bottom:15px;">
+                <button type="button" class="btn btn-primary" id="btnAddPortChannel">
+                    <i class="glyphicon glyphicon-plus"></i> Add / Configure Aggregate Group
+                </button>
             </div>
 
             <div class="panel panel-default">
@@ -257,6 +198,70 @@
                         so there's no live status table here - this only applies a new setting.
                     </span>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add dialog (Telequill) -->
+<div id="addPortChannelModal" class="modal fade" tabindex="-1" role="dialog">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title">Add / Configure Aggregate Group</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" id="portChannelAddForm">
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">Aggregate Group*</label>
+                        <div class="col-sm-9">
+                            <input type="text" id="pc_add_group" class="form-control" placeholder="e.g. P1 (P1-P{{ $pcMaxGroup }})" maxlength="3" style="text-transform:uppercase;" oninput="this.value = this.value.toUpperCase();">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">Mode*</label>
+                        <div class="col-sm-9">
+                            <select id="pc_add_mode" class="form-control">
+                                <option value="static">Static</option>
+                                <option value="lacp active">LACP Active</option>
+                                <option value="lacp passive">LACP Passive</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">Member Ports*</label>
+                        <div class="col-sm-9">
+                            <div class="pc-transfer-wrap">
+                                <div class="pc-transfer-box">
+                                    <div class="pc-transfer-box-header">Configured Port List</div>
+                                    <select id="pc_add_configured_ports" multiple size="8"></select>
+                                </div>
+                                <div class="pc-transfer-btns">
+                                    <button type="button" id="pc_add_move_right" class="btn btn-default btn-sm">&gt;&gt;</button>
+                                    <button type="button" id="pc_add_move_left" class="btn btn-default btn-sm">&lt;&lt;</button>
+                                </div>
+                                <div class="pc-transfer-box">
+                                    <div class="pc-transfer-box-header">Available Port List</div>
+                                    <select id="pc_add_available_ports" multiple size="8">
+                                        @forelse($allPorts as $port)
+                                            <option value="{{ $port['value'] }}">{{ $port['label'] }}</option>
+                                        @empty
+                                            <option value="" disabled>No ports found on this device</option>
+                                        @endforelse
+                                    </select>
+                                </div>
+                            </div>
+                            <span class="help-block">Select port(s) then click &gt;&gt; to add to the group, or &lt;&lt; to remove. @if ($pcIs100g)Any port on this switch can be added.@else Only GigaEthernet ports (g0/1-g0/10) are currently supported for aggregation.@endif</span>
+                        </div>
+                    </div>
+                    <div id="pc_add_error" class="text-danger" style="display:none;"></div>
+                </form>
+                <p class="text-muted" style="margin:10px 0 0;">CLI: <code>interface &lt;full-port&gt;</code> &rarr; <code>aggregator-group &lt;group-id&gt; mode &lt;mode&gt;</code> per port</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                <button type="button" id="pcAddBtn" class="btn btn-primary" onclick="addPortChannel()"> Save </button>
             </div>
         </div>
     </div>
@@ -394,10 +399,9 @@
     document.getElementById('pcAddBtn').dataset.label = 'Save';
     document.getElementById('pcEditBtn').dataset.label = 'Update';
 
-    $('#addPortChannelCollapse').on('show.bs.collapse', function () {
-        $(this).prev('.panel-heading').find('.fa-chevron-down').removeClass('fa-chevron-down').addClass('fa-chevron-up');
-    }).on('hide.bs.collapse', function () {
-        $(this).prev('.panel-heading').find('.fa-chevron-up').removeClass('fa-chevron-up').addClass('fa-chevron-down');
+    $('#btnAddPortChannel').on('click', function () {
+        document.getElementById('pc_add_error').style.display = 'none';
+        $('#addPortChannelModal').modal('show');
     });
 
     var portChannelTable = $('#portChannelTable').DataTable({
@@ -523,6 +527,7 @@
             { aggregate_group: group, mode: mode, ports: ports.join(',') },
             'pc_add_error', 'pcAddBtn', 'Saving...',
             function () {
+                $('#addPortChannelModal').modal('hide');
                 document.getElementById('portChannelAddForm').reset();
                 populatePortLists('pc_add_configured_ports', 'pc_add_available_ports', []);
                 loadPortChannelTable();

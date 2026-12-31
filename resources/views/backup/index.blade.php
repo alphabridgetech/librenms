@@ -5,6 +5,33 @@
 @endsection
 
 @section('content')
+<style>
+    /* Activity Logs: keep long messages and file names inside the panel */
+    #nodeLogsTable, #sysLogsTable, #alarmLogsTable { table-layout: fixed; width: 100%; }
+    #nodeLogsTable td, #sysLogsTable td, #alarmLogsTable td { overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
+    #nodeLogsTable code, #sysLogsTable code, #alarmLogsTable code { white-space: normal; word-break: break-all; }
+    #nodeLogsTable th:nth-child(1), #sysLogsTable th:nth-child(1), #alarmLogsTable th:nth-child(1) { width: 12%; }
+    #nodeLogsTable th:nth-child(2), #sysLogsTable th:nth-child(2), #alarmLogsTable th:nth-child(2) { width: 9%; }
+    #nodeLogsTable th:nth-child(3), #sysLogsTable th:nth-child(3), #alarmLogsTable th:nth-child(3) { width: 19%; }
+    #nodeLogsTable th:nth-child(4), #sysLogsTable th:nth-child(4), #alarmLogsTable th:nth-child(4) { width: 11%; }
+    #nodeLogsTable th:nth-child(5), #sysLogsTable th:nth-child(5), #alarmLogsTable th:nth-child(5) { width: 9%; }
+    #nodeLogsTable th:nth-child(7), #sysLogsTable th:nth-child(7), #alarmLogsTable th:nth-child(7) { width: 9%; }
+    /* long messages show 3 lines; click to see all */
+    #nodeLogsTable td:nth-child(6) > span, #sysLogsTable td:nth-child(6) > span, #alarmLogsTable td:nth-child(6) > span {
+        display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer;
+    }
+    #nodeLogsTable td:nth-child(6) > span.tq-expanded, #sysLogsTable td:nth-child(6) > span.tq-expanded, #alarmLogsTable td:nth-child(6) > span.tq-expanded {
+        display: block; -webkit-line-clamp: unset; overflow: visible;
+    }
+</style>
+<script>
+    document.addEventListener('click', function (e) {
+        var span = e.target.closest('#nodeLogsTable td:nth-child(6) > span, #sysLogsTable td:nth-child(6) > span, #alarmLogsTable td:nth-child(6) > span');
+        if (span) {
+            span.classList.toggle('tq-expanded');
+        }
+    });
+</script>
     <div class="container">
         <div class="page-header">
             <h1><i class="fa fa-database text-primary"></i> Backup Management <small>Database, RRD,Alarm & Node Startup-Configs</small></h1>
@@ -70,10 +97,11 @@
                                     <div class="form-group">
                                         <label for="device_id">Target Device / Node:</label>
                                         <select name="device_id" id="device_id" class="form-control input-sm" required>
-                                            <option value="all">All Active Devices ({{ count($devices) }} devices)</option>
+                                            <option value="all">All Active Devices ({{ count($devices) }} devices: {{ $devices->where('status', 1)->count() }} up, {{ $devices->where('status', '!=', 1)->count() }} down)</option>
                                             @foreach ($devices as $dev)
-                                                <option value="{{ $dev->device_id }}">
-                                                    {{ $dev->hostname }} {{ $dev->sysName ? '('.$dev->sysName.')' : '' }}
+                                                {{-- up/down as the poller last saw it; a down device fails the export's ping check --}}
+                                                <option value="{{ $dev->device_id }}" style="color: {{ $dev->status ? '#1e7b34' : '#b42318' }}">
+                                                    {{ $dev->status ? '● ' . __('Up') : '○ ' . __('Down') }} &nbsp;{{ $dev->hostname }} {{ $dev->sysName ? '('.$dev->sysName.')' : '' }}
                                                 </option>
                                             @endforeach
                                         </select>

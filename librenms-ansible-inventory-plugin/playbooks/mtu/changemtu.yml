@@ -13,6 +13,58 @@
           import time
           import sys
 
+          import re
+          import sys
+
+          # Telequill: wait for the prompt after each command, stop when the switch refuses one, and save with
+          # "write" (AS200/AS228T have no "end" and no "write memory"; saving takes 30 s or more)
+          REFUSED = re.compile(r"Unknown command|Bad parameter|Invalid input|Incomplete command|Command incomplete|Too many parameters|% ?Error", re.I)
+          PROMPT = re.compile(r"(^|\n)([^\s#>]+)[#>] *$")
+
+          def read(shell, timeout=10):
+              out, end = "", time.time() + timeout
+              while time.time() < end:
+                  if shell.recv_ready():
+                      out += shell.recv(65535).decode(errors="ignore")
+                      if re.search(r"-+ ?more ?-+\s*$", out, re.I):
+                          shell.send(" ")
+                      continue
+                  if PROMPT.search(out.replace("\r", "")):
+                      break
+                  time.sleep(0.1)
+              return out.replace("\r", "")
+
+          def prompt_of(out):
+              m = PROMPT.search(out)
+              return m.group(2) if m else ""
+
+          def send_cmd(cmd, timeout=10):
+              shell.send(cmd + "\n")
+              out = read(shell, timeout)
+              if REFUSED.search(out):
+                  raise Exception(f"the switch refused '{cmd}': " + " ".join(out.split()[-10:]))
+              return out
+
+          def login_enable():
+              out = read(shell, 5)
+              if out.rstrip().endswith(">"):
+                  shell.send("enable\n")
+                  out = read(shell, 5)
+                  if "assword" in out:
+                      shell.send(PASSWORD + "\n")
+                      out = read(shell, 5)
+              return out
+
+          def leave_config_and_save(last):
+              for _ in range(5):
+                  if "config" not in prompt_of(last).lower():
+                      break
+                  last = send_cmd("exit")
+              shell.send("write\n")
+              out = read(shell, 120)
+              if REFUSED.search(out) or not PROMPT.search(out):
+                  raise Exception("the change is applied but saving it failed: " + " ".join(out.split()[-10:]))
+
           HOST = "{{ ansible_host }}"
           USER = "{{ ansible_user }}"
           PASSWORD = "{{ ansible_password }}"
@@ -26,22 +78,10 @@
               shell = ssh.invoke_shell()
               time.sleep(1)
 
-              shell.send("enable\n")
-              time.sleep(1)
-              shell.send(PASSWORD + "\n")
-              time.sleep(1)
-
-              shell.send("config\n")
-              time.sleep(1)
-
-              shell.send(f"system mtu {NEW_MTU}\n")
-              time.sleep(1)
-
-              shell.send("end\n")
-              time.sleep(1)
-
-              shell.send("write memory\n")
-              time.sleep(2)
+              login_enable()
+              send_cmd("config")
+              last = send_cmd(f"system mtu {NEW_MTU}")
+              leave_config_and_save(last)
 
               print("SUCCESS")
 
@@ -49,6 +89,7 @@
 
           except Exception as e:
               print("ERROR:", e)
+              sys.exit(1)
 
     - name: Run script
       ansible.builtin.command: >

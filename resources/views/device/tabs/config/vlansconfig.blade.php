@@ -1132,18 +1132,19 @@
                 $(".spinner-border").hide();
                 $("#saveVlanBtn").prop("disabled", false);
 
+                // Telequill change guard: applied (and saved), reverted, revert_failed or not_changed
                 if (response.status === "success") {
                     $("#addVlanModal").modal("hide");
                     vlanTable.ajax.reload(null, false);
-                    alert("VLAN added successfully!");
+                    alert(response.message || "VLAN added.");
                 } else {
-                    alert("Error: " + JSON.stringify(response));
+                    alert((response.outcome === "reverted" ? "Undone: " : "") + (response.message || "Failed to add the VLAN."));
                 }
             },
             error: function(xhr) {
                 $(".spinner-border").hide();
                 $("#saveVlanBtn").prop("disabled", false);
-                alert("Request Failed: " + xhr.responseText);
+                alert(xhr.responseJSON?.message || ("Failed to add the VLAN (HTTP " + xhr.status + ")."));
             }
         });
     });

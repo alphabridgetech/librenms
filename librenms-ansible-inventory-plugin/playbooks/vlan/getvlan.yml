@@ -48,10 +48,20 @@
               m = re.search(r'([A-Za-z0-9\-\._]+[#>])\s*$', initial.strip())
               prompt = re.escape(m.group(1)) if m else r'[#>]\s*$'
 
+              # Telequill: send the password only when the switch asks for it (sent blindly, the switch runs it as a
+              # command: "Unknown command"); clear the login banner first so the check sees what "enable" printed
+              while shell.recv_ready():
+                  shell.recv(65535)
               shell.send("enable\n")
-              time.sleep(0.3)
-              shell.send(PASSWORD + "\n")
-              time.sleep(0.3)
+              _enable_out, _enable_end = "", time.time() + 3
+              while time.time() < _enable_end and not _enable_out.rstrip().endswith(("#", ">", "assword:")):
+                  if shell.recv_ready():
+                      _enable_out += shell.recv(65535).decode(errors="ignore")
+                  else:
+                      time.sleep(0.1)
+              if "assword" in _enable_out:
+                  shell.send(PASSWORD + "\n")
+                  time.sleep(0.3)
               read_until_prompt(shell, prompt, timeout=2)
 
               shell.send("terminal length 0\n")

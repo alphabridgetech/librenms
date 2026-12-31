@@ -776,6 +776,9 @@
                                                                aria-hidden="true"></i> {{ __('Validate Config') }}</a></li>
                         <li><a href="{{ route('mibs.index') }}"><i class="fa fa-upload fa-fw fa-lg" aria-hidden="true"></i> {{ __('MIbs Upload') }}</a>
                         <li><a href="{{ route('syssoftbulk.index') }}"><i class="fa fa-upload fa-fw fa-lg" aria-hidden="true"></i> {{ __('Software Bulk Upload') }}</a>
+                        @if(\App\Services\TelequillGluster::enabled() && auth()->user()?->can('admin'))
+                        <li><a href="{{ route('telequill.gluster') }}"><i class="fa fa-hdd-o fa-fw fa-lg" aria-hidden="true"></i> {{ __('Gluster Dashboard') }}</a></li>
+                        @endif
                         @endcanany
                         @can('viewAny', \App\Models\User::class)
                         <li role="presentation" class="divider"></li>

@@ -38,6 +38,14 @@ return [
     'ansible_dir' => env('TELEQUILL_ANSIBLE_DIR', base_path('librenms-ansible-inventory-plugin')),
 
     /*
+     * "Poll all now" on the Devices page: how many devices are polled at the same time.
+     */
+    'poll_all_concurrency' => env('TELEQUILL_POLL_ALL_CONCURRENCY', 8),
+
+    // seconds the change guard waits for a switch's 'write' (save) to finish
+    'change_guard_save_timeout' => env('TELEQUILL_CHANGE_GUARD_SAVE_TIMEOUT', 120),
+
+    /*
      * Python warning filters (PYTHONWARNINGS) for the ansible-playbook and python3 runs Telequill starts.
      * paramiko and Ansible print cryptography deprecation warnings on every run with this Python; pages and backup
      * logs showed them as if they were the error. Empty: Python's default.

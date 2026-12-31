@@ -10,6 +10,7 @@
         mode: '0755'
         content: |
           import paramiko
+          import re
           import time
 
           HOST = "{{ ansible_host }}"
@@ -27,34 +28,44 @@
                   allow_agent=False
               )
 
-              shell = ssh.invoke_shell()
-              time.sleep(1)
+              def read(shell, wait):
+                  time.sleep(wait)
+                  out = ""
+                  while shell.recv_ready():
+                      out += shell.recv(65535).decode(errors="ignore")
+                  return out
 
-              shell.send("enable\n")
-              time.sleep(1)
-              shell.send(PASSWORD + "\n")
-              time.sleep(1)
+              shell = ssh.invoke_shell()
+              output = read(shell, 1)
+
+              # enable only from user mode, and the password only when the switch asks for it
+              if output.rstrip().endswith(">"):
+                  shell.send("enable\n")
+                  if "assword" in read(shell, 1):
+                      shell.send(PASSWORD + "\n")
+                      read(shell, 1)
 
               shell.send("show running-config | include hostname\n")
-              time.sleep(2)
-
-              output = ""
-              while shell.recv_ready():
-                  output += shell.recv(65535).decode()
+              output = read(shell, 3)
+              ssh.close()
 
               hostname_value = None
               for line in output.splitlines():
                   line = line.strip()
                   if line.startswith("hostname "):
-                      hostname_value = line.split("hostname ")[1].strip()
+                      hostname_value = line.split("hostname ", 1)[1].strip()
                       break
 
-              if hostname_value:
-                  print(hostname_value)
-              else:
-                  print("ERROR")
+              # a switch still on its default name ("Switch") has no hostname line in its config:
+              # the name is the one in its prompt, "Switch#"
+              if not hostname_value:
+                  for line in reversed(output.splitlines()):
+                      m = re.match(r"^([^\s#>]+)[#>]\s*$", line.strip())
+                      if m:
+                          hostname_value = m.group(1)
+                          break
 
-              ssh.close()
+              print(hostname_value if hostname_value else "ERROR")
 
           except Exception:
               print("ERROR")

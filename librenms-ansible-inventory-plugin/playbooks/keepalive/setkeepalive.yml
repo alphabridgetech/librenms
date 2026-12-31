@@ -359,19 +359,34 @@
               # EXIT INTERFACE CONFIGURATION
               # ------------------------------------------------------------
 
-              output = cmd(
-                  shell,
-                  "exit"
-              )
+              # Telequill: leave config mode completely ("exit" per level; these switches have no "end")
+              for _ in range(5):
+                  output = cmd(
+                      shell,
+                      "exit"
+                  )
+                  if not re.search(r"config[^\s#>]*\)?#\s*$", output.strip()):
+                      break
 
               # ------------------------------------------------------------
               # SAVE CONFIGURATION
+              # Telequill: "write" ("write memory" is not a command on AS200/AS228T); it takes 30 s or more,
+              # so read until the prompt comes back instead of stopping at the first quiet second
               # ------------------------------------------------------------
 
               output = cmd(
                   shell,
-                  "write memory"
+                  "write"
               )
+              save_end = time.time() + 120
+              while time.time() < save_end and not re.search(r"[#>]\s*$", output.strip()):
+                  output += read_output(shell, 5)
+
+              if check_error(output) or not re.search(r"[#>]\s*$", output.strip()):
+                  raise Exception(
+                      "Keepalive is set but saving the configuration failed: "
+                      + output
+                  )
 
               # ------------------------------------------------------------
               # SUCCESS

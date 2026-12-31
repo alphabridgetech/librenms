@@ -1,5 +1,5 @@
 ---
-- name: Batch VLAN Add/Delete via Telnet (clean)
+- name: Batch VLAN Add/Delete (SSH, telnet fallback)
   hosts: alphabridge_devices
   gather_facts: no
 
@@ -11,20 +11,148 @@
         mode: '0755'
         content: |
           #!/usr/bin/env python3
-          import telnetlib
-          import time
+          import paramiko
+          import re
+          import select
+          import socket
           import sys
-          import traceback
+          import time
+
+          # Telequill switch CLI helpers: SSH first, telnet when the switch has no SSH (Python 3.13+ has no telnetlib).
+          # Every command waits for the prompt; a command the switch refuses stops the run; "exit" leaves config mode
+          # (AS200/AS228T have no "end"); saving uses "write" (no "write memory") and can take 30 s or more.
+          REFUSED = re.compile(r"Unknown command|Bad parameter|Invalid input|Incomplete command|Command incomplete|Too many parameters|Ambiguous command|Invalid command|% ?Error", re.I)
+          PROMPT = re.compile(r"(^|\n)([^\s#>]+)[#>] *$")
+
+
+          class Telnet:
+              """Minimal telnet client: refuses every option, like telnetlib did."""
+              IAC, DONT, DO, WONT, WILL, SB, SE = 255, 254, 253, 252, 251, 250, 240
+
+              def __init__(self, host, port=23, timeout=10):
+                  self.s = socket.create_connection((host, port), timeout)
+                  self.s.setblocking(False)
+
+              def recv_ready(self):
+                  return bool(select.select([self.s], [], [], 0)[0])
+
+              def recv(self, size):
+                  data = self.s.recv(size)
+                  if not data:
+                      raise Exception("the switch closed the telnet session")
+                  out, i = bytearray(), 0
+                  while i < len(data):
+                      b = data[i]
+                      if b == self.IAC and i + 1 < len(data):
+                          c = data[i + 1]
+                          if c in (self.DO, self.DONT, self.WILL, self.WONT) and i + 2 < len(data):
+                              self.s.sendall(bytes([self.IAC, self.WONT if c in (self.DO, self.DONT) else self.DONT, data[i + 2]]))
+                              i += 3
+                          elif c == self.SB:
+                              j = data.find(bytes([self.IAC, self.SE]), i)
+                              i = len(data) if j < 0 else j + 2
+                          elif c == self.IAC:
+                              out.append(255)
+                              i += 2
+                          else:
+                              i += 2
+                          continue
+                      out.append(b)
+                      i += 1
+                  return bytes(out)
+
+              def send(self, text):
+                  self.s.sendall(text.replace("\n", "\r\n").encode())
+
+              def close(self):
+                  self.s.close()
+
+
+          def wait_for(shell, pattern, timeout=10):
+              out, end = "", time.time() + timeout
+              while time.time() < end:
+                  if shell.recv_ready():
+                      out += shell.recv(65535).decode(errors="ignore")
+                      if re.search(r"-+ ?more ?-+\s*$", out, re.I):
+                          shell.send(" ")
+                      continue
+                  if re.search(pattern, out.replace("\r", "")):
+                      break
+                  time.sleep(0.1)
+              return out.replace("\r", "")
+
+
+          def read(shell, timeout=10):
+              return wait_for(shell, PROMPT.pattern, timeout)
+
+
+          def prompt_of(out):
+              m = PROMPT.search(out)
+              return m.group(2) if m else ""
+
+
+          def open_shell(host, user, password):
+              """Logs in (SSH, else telnet) and enters enable mode; returns (shell, closer, output)."""
+              try:
+                  ssh = paramiko.SSHClient()
+                  ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                  ssh.connect(host, username=user, password=password, look_for_keys=False, allow_agent=False, timeout=10)
+                  shell = ssh.invoke_shell(width=200)
+                  out, closer = read(shell, 5), ssh.close
+              except paramiko.AuthenticationException:
+                  raise Exception(f"SSH login to {host} as {user} failed")
+              except (OSError, paramiko.SSHException):
+                  shell = Telnet(host)
+                  out = wait_for(shell, r"(sername|ogin):\s*$|[#>] *$", 10)
+                  if re.search(r"(sername|ogin):\s*$", out):
+                      shell.send(user + "\n")
+                      out = wait_for(shell, r"assword:\s*$|[#>] *$", 10)
+                  if re.search(r"assword:\s*$", out):
+                      shell.send(password + "\n")
+                      out = read(shell, 10)
+                  if not PROMPT.search(out):
+                      raise Exception(f"telnet login to {host} as {user} failed")
+                  closer = shell.close
+              if out.rstrip().endswith(">"):
+                  shell.send("enable\n")
+                  out = wait_for(shell, r"assword:\s*$|[#>] *$", 5)
+                  if re.search(r"assword:\s*$", out):
+                      shell.send(password + "\n")
+                      out = read(shell, 5)
+              if not out.rstrip().endswith("#"):
+                  raise Exception(f"could not enter enable mode on {host}")
+              return shell, closer, out
+
+
+          def send_cmd(shell, cmd, timeout=10):
+              shell.send(cmd + "\n")
+              out = read(shell, timeout)
+              if REFUSED.search(out):
+                  raise Exception(f"the switch refused '{cmd}': " + " ".join(out.split()[-10:]))
+              return out
+
+
+          def leave_config(shell, last):
+              for _ in range(5):
+                  if "config" not in prompt_of(last).lower():
+                      break
+                  last = send_cmd(shell, "exit")
+              return last
+
+
+          def save(shell, command="write"):
+              shell.send(command + "\n")
+              out = read(shell, 120)
+              if REFUSED.search(out) or not PROMPT.search(out):
+                  raise Exception("the change is applied but saving it failed: " + " ".join(out.split()[-10:]))
+              return out
+
 
           HOST = "{{ ansible_host }}"
           USER = "{{ ansible_user }}"
           PASSWORD = "{{ ansible_password }}"
           VLAN_ADD = "{{ vlan_add | default('') }}"
           VLAN_DELETE = "{{ vlan_delete | default('') }}"
-
-          CONNECT_TIMEOUT = 15
-          PROMPT_TIMEOUT = 10
-          POLL_INTERVAL = 0.2
 
           def parse_vlans(vlan_str):
               result = set()
@@ -39,80 +167,28 @@
                       result.add(int(part))
               return sorted(v for v in result if 2 <= v <= 4094)
 
-          def wait_for(tn, patterns, timeout=PROMPT_TIMEOUT):
-              end = time.time() + timeout
-              buf = b""
-              while time.time() < end:
-                  try:
-                      chunk = tn.read_very_eager()
-                  except:
-                      chunk = b""
-                  if chunk:
-                      buf += chunk
-                      for p in patterns:
-                          if p in buf:
-                              return buf, p
-                  time.sleep(POLL_INTERVAL)
-              return buf, None
-
           try:
               add_vlans = parse_vlans(VLAN_ADD)
               del_vlans = parse_vlans(VLAN_DELETE)
+              if not add_vlans and not del_vlans:
+                  raise Exception("no VLAN (2-4094) to add or delete")
 
-              tn = telnetlib.Telnet(HOST, timeout=CONNECT_TIMEOUT)
-
-              buf, _ = wait_for(tn, [b"Username", b"Password", b">", b"#"], 4)
-
-              if b"Username" in buf or b"login" in buf:
-                  tn.write((USER + "\n").encode())
-                  buf, _ = wait_for(tn, [b"Password", b">", b"#"])
-
-              if b"Password" in buf:
-                  tn.write((PASSWORD + "\n").encode())
-                  buf, _ = wait_for(tn, [b">", b"#"])
-
-              if b">" in buf:
-                  tn.write(b"enable\n")
-                  buf, _ = wait_for(tn, [b"Password", b"#"])
-                  if b"Password" in buf:
-                      tn.write((PASSWORD + "\n").encode())
-                      wait_for(tn, [b"#"])
-
-              tn.write(b"config\n")
-              wait_for(tn, [b"#", b"config"])
-
+              shell, close, last = open_shell(HOST, USER, PASSWORD)
+              last = send_cmd(shell, "config")
               for vid in add_vlans:
-                  tn.write(f"vlan {vid}\n".encode())
-                  wait_for(tn, [b"#", b"config_vlan", b"Error"])
-
+                  last = send_cmd(shell, f"vlan {vid}")
+                  if "vlan" in prompt_of(last).lower():
+                      last = send_cmd(shell, "exit")
               for vid in del_vlans:
-                  tn.write(f"no vlan {vid}\n".encode())
-                  wait_for(tn, [b"#", b"Error"])
-
-              tn.write(b"exit\n")
-              time.sleep(0.3)
-              tn.write(b"exit\n")
-              time.sleep(0.3)
-
-              tn.write(b"write\n")
-              buf, _ = wait_for(tn, [b"Confirm", b"saved", b"#"], 4)
-              if b"Confirm" in buf:
-                  tn.write(b"y\n")
-                  time.sleep(0.5)
-
-              tn.write(b"wr mem\n")
-              time.sleep(1)
-
-              tn.close()
+                  last = send_cmd(shell, f"no vlan {vid}")
+              leave_config(shell, last)
+              save(shell)
+              close()
               print(f"SUCCESS: VLAN ADD={add_vlans} DELETE={del_vlans}")
               sys.exit(0)
 
-          except Exception:
-              try:
-                  tn.close()
-              except:
-                  pass
-              traceback.print_exc()
+          except Exception as e:
+              print("ERROR:", e)
               sys.exit(1)
 
     - name: Run Batch VLAN Script

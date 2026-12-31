@@ -57,7 +57,12 @@
                     <span id="lldp_cache_note" class="text-muted" style="display:none; margin-left:10px;">
                         <i class="fa fa-spinner fa-spin"></i> showing last known data, refreshing in background...
                     </span>
+                    {{-- Telequill: show that the settings are being read, and why they could not be --}}
+                    <span id="lldp_loading" class="text-muted" style="margin-left:10px;">
+                        <i class="fa fa-spinner fa-spin"></i> Reading LLDP settings from the switch...
+                    </span>
                 </div>
+                <div id="lldp_load_error" class="alert alert-danger" style="display:none; margin:10px 15px 0;"></div>
 
                 <div class="panel-body">
                     <form class="form-horizontal">
@@ -258,18 +263,55 @@
         }
     }
 
+    // Telequill: loading / error state of the Basic configuration form
+    const LLDP_FIELDS = ["protocol_state", "holdtime", "reinit", "timer", "applyBtn"];
+
+    function setLldpLoading(loading) {
+        document.getElementById('lldp_loading').style.display = loading ? "inline" : "none";
+        LLDP_FIELDS.forEach(id => document.getElementById(id).disabled = loading);
+        if (loading) {
+            document.getElementById('lldp_load_error').style.display = "none";
+        }
+    }
+
+    function fillLldpForm(lldp) {
+        document.getElementById("protocol_state").value = lldp.protocol === "close" ? "close" : "open";
+        document.getElementById("holdtime").value = lldp.holdtime ?? "";
+        document.getElementById("reinit").value = lldp.reinit ?? "";
+        document.getElementById("timer").value = lldp.timer ?? "";
+    }
+
+    function showLldpLoadError(message) {
+        setLldpLoading(false);
+        let text = message || "Could not read the LLDP settings from the switch.";
+        const last = getCookie(COOKIE_PREFIX + "lldp");
+        if (last) {
+            try {
+                fillLldpForm(JSON.parse(last));
+                text += " Showing the last known settings.";
+            } catch (e) {}
+        }
+        const box = document.getElementById('lldp_load_error');
+        box.innerText = text;
+        box.style.display = "block";
+    }
+
     function loadLldpConfig() {
+        setLldpLoading(true);
         fetch(`/api/v0/getlldp/${DEVICE_IP}`, {
                 headers: {
                     "Authorization": "Bearer " + API_TOKEN,
                     "Accept": "application/json"
                 }
             })
-            .then(r => r.json())
+            .then(r => r.json().catch(() => ({ status: "error", message: "The server answered HTTP " + r.status + "." })))
             .then(res => {
-                console.log(res);
                 document.getElementById('lldp_cache_note').style.display = res.cached ? "inline" : "none";
-                if (res.status !== "success") return;
+                if (res.status !== "success" || !res.lldp) {
+                    showLldpLoadError(res.message);
+                    return;
+                }
+                setLldpLoading(false);
 
                 const protocolState = res.lldp.protocol;
                 document.getElementById("protocol_state").value = protocolState === "close" ? "close" : "open";
@@ -282,7 +324,8 @@
 
                 lldpProtocolState = protocolState === "close" ? "close" : "open";
                 applyLldpProtocolStateToInterfaceTab();
-            });
+            })
+            .catch(() => showLldpLoadError("Could not reach Telequill to read the LLDP settings."));
     }
 
 
@@ -305,7 +348,19 @@
             },
             dataSrc: function (json) {
                 document.getElementById('lldp_interface_cache_note').style.display = json.cached ? "inline" : "none";
+                // Telequill: say why the table is empty instead of "No LLDP interfaces found"
+                if (json.status && json.status !== "success") {
+                    $('#lldpinterfaceTable').DataTable().settings()[0].oLanguage.sEmptyTable =
+                        $('<div>').text(json.message || "Could not read the LLDP interfaces from the switch.").html();
+                }
                 return json.lldp_interfaces || [];
+            },
+            error: function (xhr) {
+                const table = $('#lldpinterfaceTable').DataTable();
+                table.settings()[0].oLanguage.sEmptyTable = $('<div>').text(
+                    xhr.responseJSON?.message || ("Could not read the LLDP interfaces (HTTP " + xhr.status + ").")).html();
+                table.clear().draw();
+                $('#lldpinterfaceTable_processing').hide();
             }
         },
         columns: [
@@ -327,7 +382,9 @@
         order: [[0, "asc"]],
         lengthMenu: [10, 25, 50, 100],
         language: {
-            emptyTable: "No LLDP interfaces found"
+            emptyTable: "No LLDP interfaces found",
+            processing: '<i class="fa fa-spinner fa-spin"></i> Reading LLDP interfaces from the switch...',
+            loadingRecords: '<i class="fa fa-spinner fa-spin"></i> Reading LLDP interfaces from the switch...'
         }
     });
 

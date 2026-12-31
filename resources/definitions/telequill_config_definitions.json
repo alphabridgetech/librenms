@@ -255,6 +255,68 @@
             "section": "general",
             "order": 2,
             "type": "password"
+        },
+        "gluster.enabled": {
+            "default": false,
+            "group": "gluster",
+            "section": "gluster",
+            "order": 0,
+            "type": "boolean"
+        },
+        "gluster.host": {
+            "default": null,
+            "group": "gluster",
+            "section": "gluster",
+            "order": 1,
+            "type": "text"
+        },
+        "gluster.ssh_port": {
+            "default": 22,
+            "group": "gluster",
+            "section": "gluster",
+            "order": 2,
+            "type": "integer",
+            "validate": {
+                "value": [
+                    "integer",
+                    "between:1,65535"
+                ]
+            }
+        },
+        "gluster.ssh_user": {
+            "default": "root",
+            "group": "gluster",
+            "section": "gluster",
+            "order": 3,
+            "type": "text"
+        },
+        "gluster.ssh_pass": {
+            "default": null,
+            "group": "gluster",
+            "section": "gluster",
+            "order": 4,
+            "type": "password"
+        },
+        "gluster.sudo": {
+            "default": false,
+            "group": "gluster",
+            "section": "gluster",
+            "order": 5,
+            "type": "boolean"
+        },
+        "gluster.cache_seconds": {
+            "default": 30,
+            "group": "gluster",
+            "section": "gluster",
+            "order": 6,
+            "type": "integer",
+            "units": "seconds",
+            "validate": {
+                "value": [
+                    "integer",
+                    "min:0"
+                ]
+            }
         }
     }
 }

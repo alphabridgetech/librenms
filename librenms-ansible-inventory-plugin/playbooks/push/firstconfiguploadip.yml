@@ -1,5 +1,5 @@
 ---
-- name: Run Dynamic Config on AlphaBridge via Telnet (FAST)
+- name: Run Dynamic Config on AlphaBridge (SSH, telnet fallback)
   hosts: alphabridge_devices
   gather_facts: no
 
@@ -21,72 +21,181 @@
         dest: "{{ script_path }}"
         mode: '0755'
         content: |
-          import telnetlib
-          import time
+          #!/usr/bin/env python3
+          import paramiko
+          import re
+          import select
+          import socket
           import sys
+          import time
+
+          # Telequill switch CLI helpers: SSH first, telnet when the switch has no SSH (Python 3.13+ has no telnetlib).
+          # Every command waits for the prompt; a command the switch refuses stops the run; "exit" leaves config mode
+          # (AS200/AS228T have no "end"); saving uses "write" (no "write memory") and can take 30 s or more.
+          REFUSED = re.compile(r"Unknown command|Bad parameter|Invalid input|Incomplete command|Command incomplete|Too many parameters|Ambiguous command|Invalid command|% ?Error", re.I)
+          PROMPT = re.compile(r"(^|\n)([^\s#>]+)[#>] *$")
+
+
+          class Telnet:
+              """Minimal telnet client: refuses every option, like telnetlib did."""
+              IAC, DONT, DO, WONT, WILL, SB, SE = 255, 254, 253, 252, 251, 250, 240
+
+              def __init__(self, host, port=23, timeout=10):
+                  self.s = socket.create_connection((host, port), timeout)
+                  self.s.setblocking(False)
+
+              def recv_ready(self):
+                  return bool(select.select([self.s], [], [], 0)[0])
+
+              def recv(self, size):
+                  data = self.s.recv(size)
+                  if not data:
+                      raise Exception("the switch closed the telnet session")
+                  out, i = bytearray(), 0
+                  while i < len(data):
+                      b = data[i]
+                      if b == self.IAC and i + 1 < len(data):
+                          c = data[i + 1]
+                          if c in (self.DO, self.DONT, self.WILL, self.WONT) and i + 2 < len(data):
+                              self.s.sendall(bytes([self.IAC, self.WONT if c in (self.DO, self.DONT) else self.DONT, data[i + 2]]))
+                              i += 3
+                          elif c == self.SB:
+                              j = data.find(bytes([self.IAC, self.SE]), i)
+                              i = len(data) if j < 0 else j + 2
+                          elif c == self.IAC:
+                              out.append(255)
+                              i += 2
+                          else:
+                              i += 2
+                          continue
+                      out.append(b)
+                      i += 1
+                  return bytes(out)
+
+              def send(self, text):
+                  self.s.sendall(text.replace("\n", "\r\n").encode())
+
+              def close(self):
+                  self.s.close()
+
+
+          def wait_for(shell, pattern, timeout=10):
+              out, end = "", time.time() + timeout
+              while time.time() < end:
+                  if shell.recv_ready():
+                      out += shell.recv(65535).decode(errors="ignore")
+                      if re.search(r"-+ ?more ?-+\s*$", out, re.I):
+                          shell.send(" ")
+                      continue
+                  if re.search(pattern, out.replace("\r", "")):
+                      break
+                  time.sleep(0.1)
+              return out.replace("\r", "")
+
+
+          def read(shell, timeout=10):
+              return wait_for(shell, PROMPT.pattern, timeout)
+
+
+          def prompt_of(out):
+              m = PROMPT.search(out)
+              return m.group(2) if m else ""
+
+
+          def open_shell(host, user, password):
+              """Logs in (SSH, else telnet) and enters enable mode; returns (shell, closer, output)."""
+              try:
+                  ssh = paramiko.SSHClient()
+                  ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+                  ssh.connect(host, username=user, password=password, look_for_keys=False, allow_agent=False, timeout=10)
+                  shell = ssh.invoke_shell(width=200)
+                  out, closer = read(shell, 5), ssh.close
+              except paramiko.AuthenticationException:
+                  raise Exception(f"SSH login to {host} as {user} failed")
+              except (OSError, paramiko.SSHException):
+                  shell = Telnet(host)
+                  out = wait_for(shell, r"(sername|ogin):\s*$|[#>] *$", 10)
+                  if re.search(r"(sername|ogin):\s*$", out):
+                      shell.send(user + "\n")
+                      out = wait_for(shell, r"assword:\s*$|[#>] *$", 10)
+                  if re.search(r"assword:\s*$", out):
+                      shell.send(password + "\n")
+                      out = read(shell, 10)
+                  if not PROMPT.search(out):
+                      raise Exception(f"telnet login to {host} as {user} failed")
+                  closer = shell.close
+              if out.rstrip().endswith(">"):
+                  shell.send("enable\n")
+                  out = wait_for(shell, r"assword:\s*$|[#>] *$", 5)
+                  if re.search(r"assword:\s*$", out):
+                      shell.send(password + "\n")
+                      out = read(shell, 5)
+              if not out.rstrip().endswith("#"):
+                  raise Exception(f"could not enter enable mode on {host}")
+              return shell, closer, out
+
+
+          def send_cmd(shell, cmd, timeout=10):
+              shell.send(cmd + "\n")
+              out = read(shell, timeout)
+              if REFUSED.search(out):
+                  raise Exception(f"the switch refused '{cmd}': " + " ".join(out.split()[-10:]))
+              return out
+
+
+          def leave_config(shell, last):
+              for _ in range(5):
+                  if "config" not in prompt_of(last).lower():
+                      break
+                  last = send_cmd(shell, "exit")
+              return last
+
+
+          def save(shell, command="write"):
+              shell.send(command + "\n")
+              out = read(shell, 120)
+              if REFUSED.search(out) or not PROMPT.search(out):
+                  raise Exception("the change is applied but saving it failed: " + " ".join(out.split()[-10:]))
+              return out
+
 
           HOST = "{{ ansible_host }}"
           USER = "{{ ansible_user }}"
           PASSWORD = "{{ ansible_password }}"
-
           COMMANDS = {{ cli_commands | to_json }}
-
           OUTPUT_FILE = "{{ output_file }}"
 
-          def send_cmd(tn, cmd, waitfor=b"#", timeout=5):
-              tn.write(cmd.encode('ascii') + b"\n")
-              res = tn.read_until(waitfor, timeout).decode(errors="ignore")
-              # Check for common device-level errors
-              error_patterns = ["Unknown command", "Invalid input", "Incomplete command", "Ambiguous command", "Invalid command"]
-              for pattern in error_patterns:
-                  if pattern in res:
-                      raise Exception(f"Device Error on command '{cmd}': {pattern}")
-              return res
+          # saved once at the end with "write"; "end" means: leave config mode
+          SAVE_COMMANDS = ("write", "wr", "write memory", "wr mem", "write all", "copy running-config startup-config")
 
           output = ""
           try:
-              tn = telnetlib.Telnet(HOST, timeout=10)
-
-              tn.read_until(b"Username:")
-              tn.write(USER.encode('ascii') + b"\n")
-
-              tn.read_until(b"Password:")
-              tn.write(PASSWORD.encode('ascii') + b"\n")
-
-              output = tn.read_until(b">", 5).decode(errors="ignore")
-
-              # ENABLE MODE
-              output += send_cmd(tn, "enable")
-
-              # CONFIG MODE
-              output += send_cmd(tn, "config")
-
-              # RUN COMMANDS (FAST LOOP)
+              shell, close, output = open_shell(HOST, USER, PASSWORD)
+              last = send_cmd(shell, "config")
+              output += last
               for cmd in COMMANDS:
-                  if cmd.strip():
-                      output += send_cmd(tn, cmd.strip())
-
-              # SAVE CONFIG
-              try:
-                  output += send_cmd(tn, "end") # Go directly to privileged EXEC mode
-                  output += send_cmd(tn, "write", timeout=10) # Try standard 'write'
-              except Exception as save_err:
-                  output += "\nNOTE: Save/Exit command failed (but user commands were sent): " + str(save_err)
-
-              tn.write(b"exit\n")
-              tn.close()
+                  cmd = cmd.strip()
+                  if not cmd or cmd.lower() in SAVE_COMMANDS:
+                      continue
+                  if cmd.lower() == "end":
+                      last = leave_config(shell, last)
+                  else:
+                      last = send_cmd(shell, cmd)
+                  output += last
+              output += leave_config(shell, last)
+              output += save(shell)
+              close()
 
               with open(OUTPUT_FILE, "w") as f:
                   f.write(output)
-              
-              print(output) # Print output so it appears in Ansible result.stdout
+              print(output)  # Print output so it appears in Ansible result.stdout
 
           except Exception as e:
               error_msg = "ERROR: " + str(e)
               with open(OUTPUT_FILE, "w") as f:
-                  f.write(error_msg)
+                  f.write(output + "\n" + error_msg)
               print(error_msg)
-              sys.exit(1) # EXIT WITH ERROR CODE SO ANSIBLE KNOWS IT FAILED
+              sys.exit(1)  # EXIT WITH ERROR CODE SO ANSIBLE KNOWS IT FAILED
 
       delegate_to: localhost
 

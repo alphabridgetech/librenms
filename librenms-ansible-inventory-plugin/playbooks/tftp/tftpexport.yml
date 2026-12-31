@@ -17,6 +17,7 @@
           import paramiko
           import time
           import sys
+          import os
 
           HOST = "{{ ansible_host }}"
           USER = "{{ ansible_user }}"
@@ -96,8 +97,62 @@
                   retry, tftp_success = transfer(False)
                   output += retry
 
+              # SSH FALLBACK: when the switch cannot reach the TFTP server (a switch behind a VPN gateway that NATs our
+              # traffic has no route back to it: "TFTP:send error"), read the config over this SSH session instead
+              NODE_DIR = "{{ node_dir | default('/tftpboot/node') }}"
+
+              def show_over_ssh(command):
+                  shell.send(command + "\n")
+                  out = ""
+                  idle_since = time.time()
+                  end = time.time() + 90
+                  while time.time() < end:
+                      time.sleep(0.5)
+                      chunk = read(shell, 0)
+                      if chunk:
+                          out += chunk
+                          idle_since = time.time()
+                          if "--more--" in chunk.lower():
+                              shell.send(" ")
+                              continue
+                      if out.rstrip().endswith("#") and time.time() - idle_since > 2:
+                          break
+                  out = re.sub(r"\x1b\[[0-9;]*[A-Za-z]|.\x08|\r", "", out)
+                  out = re.sub(r"\s*-+ ?more ?-+\s*", "\n", out, flags=re.I)
+                  lines = out.splitlines()
+                  if lines and command in lines[0]:
+                      lines = lines[1:]          # the command echo
+                  if lines and lines[-1].rstrip().endswith("#"):
+                      lines = lines[:-1]         # the prompt
+                  text = "\n".join(lines).strip()
+                  refused = ("bad parameter", "invalid input", "incomplete", "unknown command", "too many parameters", "no such file")
+                  if len(text) < 50 or any(r in text.lower()[:200] for r in refused):
+                      return None
+                  return text + "\n"
+
               if not tftp_success:
-                  print("FAILED: TFTP transfer failed or timed out")
+                  shell.send("terminal length 0\n")
+                  time.sleep(1)
+                  read(shell)
+                  config_text = None
+                  if FILENAME == "startup-config":
+                      for command in ("show startup-config", "show config"):
+                          config_text = show_over_ssh(command)
+                          if config_text:
+                              break
+                  else:
+                      config_text = show_over_ssh(f"show {FILENAME}")
+
+                  if config_text:
+                      os.makedirs(NODE_DIR, exist_ok=True)
+                      with open(os.path.join(NODE_DIR, DEST_FILE), "w") as f:
+                          f.write(config_text)
+                      print("TFTP did not work, so the config was read over SSH:")
+                      print(output)
+                      print(f"SUCCESS: saved over SSH to {NODE_DIR}/{DEST_FILE}")
+                      sys.exit(0)
+
+                  print("FAILED: TFTP transfer failed or timed out, and the config could not be read over SSH")
                   print(output)
                   sys.exit(1)
 
@@ -106,7 +161,6 @@
               time.sleep(1)
               read(shell)
 
-              import os
               local_dir = "/tftpboot"
               local_path = os.path.join(local_dir, DEST_FILE) if os.path.exists(local_dir) else None
               if local_path and (not os.path.exists(local_path) or os.path.getsize(local_path) < 100):

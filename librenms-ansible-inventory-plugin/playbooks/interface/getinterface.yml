@@ -56,10 +56,20 @@
               m = re.search(r'([A-Za-z0-9\-\._]+[#>])\s*$', initial.strip())
               prompt = re.escape(m.group(1)) if m else r'[#>]\s*$'
 
+              # Telequill: send the password only when the switch asks for it (sent blindly, the switch runs it as a
+              # command: "Unknown command"); clear the login banner first so the check sees what "enable" printed
+              while shell.recv_ready():
+                  shell.recv(65535)
               shell.send("enable\n")
-              time.sleep(0.3)
-              shell.send(PASSWORD + "\n")
-              time.sleep(0.3)
+              _enable_out, _enable_end = "", time.time() + 3
+              while time.time() < _enable_end and not _enable_out.rstrip().endswith(("#", ">", "assword:")):
+                  if shell.recv_ready():
+                      _enable_out += shell.recv(65535).decode(errors="ignore")
+                  else:
+                      time.sleep(0.1)
+              if "assword" in _enable_out:
+                  shell.send(PASSWORD + "\n")
+                  time.sleep(0.3)
               read_until_prompt(shell, prompt, timeout=2)
 
               shell.send("terminal length 0\n")
@@ -105,14 +115,27 @@
                   if len(parts) < 2:
                       continue
 
-                  iface = {
-                      "name": parts[0],
-                      "status": parts[1],
-                      "vlan": parts[2] if len(parts) > 2 else None,
-                      "duplex": parts[3] if len(parts) > 3 else None,
-                      "speed": parts[4] if len(parts) > 4 else None,
-                      "type": parts[5] if len(parts) > 5 else None
-                  }
+                  # Telequill: columns are Port, Description, Status, Vlan, Duplex, Speed, Type. The description
+                  # can be empty or contain spaces, so take the last five columns from the right
+                  if len(parts) >= 6:
+                      iface = {
+                          "name": parts[0],
+                          "description": " ".join(parts[1:-5]),
+                          "status": parts[-5],
+                          "vlan": parts[-4],
+                          "duplex": parts[-3],
+                          "speed": parts[-2],
+                          "type": parts[-1]
+                      }
+                  else:
+                      iface = {
+                          "name": parts[0],
+                          "status": parts[1],
+                          "vlan": parts[2] if len(parts) > 2 else None,
+                          "duplex": parts[3] if len(parts) > 3 else None,
+                          "speed": parts[4] if len(parts) > 4 else None,
+                          "type": parts[5] if len(parts) > 5 else None
+                      }
 
                   interfaces.append(iface)
 

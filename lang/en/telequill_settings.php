@@ -10,6 +10,7 @@ return array (
   array (
     'chatbot' => 'AI Chatbot',
     'default_snmp' => 'Default SNMP',
+    'gluster' => 'Gluster',
   ),
   'sections' => 
   array (
@@ -27,9 +28,26 @@ return array (
         'name' => 'Default SNMP Credentials',
       ),
     ),
+    'gluster' => 
+    array (
+      'gluster' => 
+      array (
+        'name' => 'GlusterFS Dashboard',
+      ),
+    ),
   ),
   'settings' => 
   array (
+    'gluster' => 
+    array (
+      'enabled' => array ('description' => 'Enable Gluster Dashboard', 'help' => 'Adds Gluster Dashboard to the Settings menu. Telequill logs in to the Gluster node below over SSH and reads the cluster with the gluster command: nodes, volumes, bricks, self-heal and geo-replication.'),
+      'host' => array ('description' => 'Gluster node', 'help' => 'IP address or hostname of any one node of the Gluster cluster. Every node sees the whole cluster.'),
+      'ssh_port' => array ('description' => 'SSH port', 'help' => 'SSH port of the Gluster node.'),
+      'ssh_user' => array ('description' => 'SSH user', 'help' => 'The gluster command needs root: use root, or a user that may run gluster with sudo (turn on Use sudo).'),
+      'ssh_pass' => array ('description' => 'SSH password', 'help' => 'Password of the SSH user.'),
+      'sudo' => array ('description' => 'Use sudo', 'help' => 'Run gluster as "sudo -n gluster ...". The SSH user must be allowed to run gluster with sudo without a password.'),
+      'cache_seconds' => array ('description' => 'Keep results for', 'help' => 'The dashboard reuses what it read for this long, so opening it often does not log in to the node every time. Refresh on the dashboard reads again at once.'),
+    ),
     'development_mode' => 
     array (
       'description' => 'Template Development Mode',
